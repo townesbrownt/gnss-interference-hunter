@@ -2,6 +2,10 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-16: Drop OpenSky
+- Removed OpenSky from the plan at Townes's request; adsb.lol plus ADS-B Exchange monthly samples cover all milestones (design log entry).
+- GitHub CLI now installed on Townes's PC.
+
 ## 2026-12-16: Phase 0, project setup
 - Initialized the git repository (`main`), repo-local author set to Townes Brown-Tomas.
 - Added `.gitattributes` so line endings stay LF across Windows and CI.

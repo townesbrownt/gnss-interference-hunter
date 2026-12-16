@@ -18,4 +18,5 @@ Each phase is small enough to finish in one session and ends with a check-in wit
 ## Rules that apply to every phase
 - Record design decisions in `docs/design-log.md`, changes in `CHANGELOG.md`.
 - No README number without a script that produces it.
+- Data sources: adsb.lol (primary) and ADS-B Exchange monthly samples; no OpenSky (see design log).
 - Ask Townes before any download over 5 GB, any install of system software, and any push.

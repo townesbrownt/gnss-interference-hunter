@@ -20,3 +20,9 @@ One entry per decision: date, decision, why, alternatives rejected.
 ## 2026-12-16: Responsible-publishing policy (open, must be settled before M1)
 - Brief's default: publish aggregated maps; publish localization only at the resolution already shown in published research and news, and with a delay; state the policy in the README.
 - Open: Townes to accept, change, or set the resolution and delay values.
+
+## 2026-12-16: No OpenSky; adsb.lol primary, ADS-B Exchange samples as second source
+- Decision: drop OpenSky Trino from the plan. Use adsb.lol daily dumps as the main source and the free ADS-B Exchange readsb-hist samples (first day of each month) as the independent second source for cross-checks.
+- Why: Townes prefers to avoid the OpenSky account and access application. adsb.lol alone carries the integrity fields the method needs (`nic`, `rc`, `nac_p`, `sil`), so no milestone depends on OpenSky.
+- Cost: no long-term second archive, so "multiple data sources" is limited to adsb.lol plus monthly ADS-B Exchange samples; cross-source checks only on the first day of each month. MLAT comparison for spoofing (M4) uses adsb.lol's own MLAT-flagged positions.
+- Rejected: OpenSky Trino (account and approval needed).
