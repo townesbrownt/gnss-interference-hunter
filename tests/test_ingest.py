@@ -63,6 +63,11 @@ def test_short_pre2022_points_are_accepted():
     assert rows[0][10] is None and rows[0][12] is None
 
 
+def test_unknown_altitude_and_very_short_point():
+    rows = list(trace_rows({"icao": "x", "timestamp": 0, "trace": [[1.0, 55.0, 20.0, None, 1, 2, 0]]}, BALTIC))
+    assert rows[0][4] is None and rows[0][5] is None and rows[0][9] is None
+
+
 def test_convert_split_tar_to_parquet(tmp_path):
     out = tmp_path / "out.parquet"
     stats = convert(make_tar_parts(tmp_path), BALTIC, out)

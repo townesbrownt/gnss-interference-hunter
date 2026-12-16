@@ -34,3 +34,21 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Why: Townes prefers to avoid the OpenSky account and access application. adsb.lol alone carries the integrity fields the method needs (`nic`, `rc`, `nac_p`, `sil`), so no milestone depends on OpenSky.
 - Cost: no long-term second archive, so "multiple data sources" is limited to adsb.lol plus monthly ADS-B Exchange samples; cross-source checks only on the first day of each month. MLAT comparison for spoofing (M4) uses adsb.lol's own MLAT-flagged positions.
 - Rejected: OpenSky Trino (account and approval needed).
+
+## 2026-12-16: Ingest streams the split tar and keeps only one region box
+- Decision: read the `.tar.aa`/`.tar.ab` parts as one stream (`ChainedReader` + `tarfile` stream mode), parse each gzip trace in memory, keep points inside a lat/lon box, write one zstd Parquet file per region-day.
+- Why: avoids writing the 3.4 GB joined tar and the extracted tree to disk (peak extra disk is just the download); the region box is the brief's "one region and time window at a time". Measured: 240 s for one day, 12.2 MB output for the Baltic.
+- Rejected: `cat | tar -xf` then convert (doubles disk use, leaves ~64k small files); DuckDB reading the JSON directly (traces are gzip files inside a tar, which DuckDB cannot read in one pass); a polygon instead of a box (not needed until a region needs an odd shape).
+
+## 2026-12-16: Baltic region box is lat 52.5-60.0, lon 14.0-28.0
+- Why: covers Kaliningrad, the Gulf of Finland and the Baltic states, where jamming is heavily reported, with margin so affected aircraft are seen on approach and after.
+- Rejected: a tight box around Kaliningrad only (would miss the edge of the affected area that the localization needs).
+
+## 2026-12-16: Integrity fields stored raw at ingest, no carry-forward
+- Decision: `nic`, `rc`, `nac_p` etc. are null on points where readsb attached no aircraft object (75% of points), and stay null in Parquet.
+- Why: carry-forward hides the time a value changed, which the detector needs; doing it in the detector keeps ingest a faithful copy of the source.
+- Rejected: forward-fill at ingest.
+
+## 2026-12-16: Use the plain `prod-0` release and verify downloaded sizes
+- Decision: the downloader takes all assets of `vYYYY.MM.DD-planes-readsb-prod-0` from the GitHub API and fails if a file size differs from the API's.
+- Rejected for now: automatic fallback to `staging-0` when prod is short (adsb.lol's advice); add it when a short day is hit.

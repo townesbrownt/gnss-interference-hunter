@@ -5,8 +5,8 @@ Each phase is small enough to finish in one session and ends with a check-in wit
 | Phase | Milestone | Scope | Done when |
 |---|---|---|---|
 | 0 | setup | Git repo, changelog, this plan, environment check | Done 2026-12-16 |
-| 1a | M1 | `pyproject.toml` (uv), package skeleton, pytest, `docs/data-access.md` | `uv run pytest` passes on an empty test |
-| 1b | M1 | Downloader for one adsb.lol day, extract only one region's traces, convert to Parquet; `docs/schema.md` | One region/day in Parquet, queried with DuckDB, tests on a small committed fixture |
+| 1a | M1 | `pyproject.toml` (uv), package skeleton, pytest, `docs/data-access.md` | Done 2026-12-16 |
+| 1b | M1 | Downloader for one adsb.lol day, extract only one region's traces, convert to Parquet; `docs/schema.md` | Done 2026-12-16 |
 | 2a | M2 | Per-aircraft event detector (NIC/NACp drop, rc blow-up, position loss while heard), each event labelled jamming / spoofing / unknown | Detector and labels unit-tested on fixtures |
 | 2b | M2 | Coverage-artifact filter, H3 hourly/daily aggregation | Reproduces a publicly reported interference area (source linked); artifact rate measured |
 | 3a | M3 | Synthetic-jammer injection harness | Injected jammers produce events in real traffic |

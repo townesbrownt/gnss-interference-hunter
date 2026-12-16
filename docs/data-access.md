@@ -1,6 +1,6 @@
 # Data access
 
-Sources were checked on 2026-12-16. Items marked **unverified** get checked in phase 1b, and this file is updated then.
+Sources were checked on 2026-12-16; layout confirmed against the 2026-12-15 release. Items still marked **unverified** have not been checked.
 
 ## adsb.lol (primary)
 
@@ -12,7 +12,7 @@ Sources were checked on 2026-12-16. Items marked **unverified** get checked in p
   ```
   cat vYYYY.MM.DD-planes-readsb-prod-0.tar.aa vYYYY.MM.DD-planes-readsb-prod-0.tar.ab | tar -xf - -C data/raw/YYYY.MM.DD
   ```
-- **Layout inside:** `traces/` (one gzip-compressed JSON file per aircraft per day) and `heatmap/` (replay point cloud). Exact file naming, expected `traces/<last 2 hex>/trace_full_<icao>.json`, is **unverified**.
+- **Layout inside** (checked on 2026-12-15): `./traces/<last 2 hex>/trace_full_<icao>.json` (gzip-compressed despite the `.json` name, one per aircraft per day), `./heatmap/` (replay point cloud), `./acas/` (`acas.csv.gz`, `acas.json.gz`).
 
 ### Trace file format (readsb, https://github.com/wiedehopf/readsb/blob/dev/README-json.md)
 
@@ -33,10 +33,10 @@ Each point is an array:
 | 9 | position source: `adsb_icao`, `mlat`, `tisb_icao`, ... |
 | 10-13 | geometric altitude, geometric vertical rate, indicated airspeed, roll |
 
-The integrity fields the detector needs live in index 8, which is null on many points; the last non-null values carry forward.
+The integrity fields the detector needs live in index 8, which is null on most points (75% in the first Baltic day, see `docs/schema.md`).
 
 ### Working rules
-- Download one day at a time into `data/raw/` (git-ignored, on B:). Extract only the traces needed, convert one region to Parquet in `data/parquet/`, then delete the raw day unless it is under active work.
+- `uv run python -m gnss_hunter.ingest YYYY-MM-DD --region baltic` downloads the day into `data/raw/` (git-ignored, on B:), streams the parts without extracting to disk, writes `data/parquet/<region>/<day>.parquet`, then deletes the raw parts (`--keep-raw` keeps them).
 - Ask Townes before any single download over 5 GB.
 
 ## ADS-B Exchange samples (second source)

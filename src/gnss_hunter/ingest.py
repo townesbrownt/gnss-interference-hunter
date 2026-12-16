@@ -89,16 +89,17 @@ def trace_rows(trace, bbox):
         lat, lon = p[1], p[2]
         if lat is None or lon is None or not (lat0 <= lat <= lat1 and lon0 <= lon <= lon1):
             continue
+        p = p + [None] * (14 - len(p))  # pre-2022 files have 9 fields; pad so short points don't abort
         alt = p[3]
-        ac = p[8] if len(p) > 8 and isinstance(p[8], dict) else {}
-        ext = p[9:14] + [None] * (14 - len(p)) if len(p) > 9 else [None] * 5
+        ac = p[8] if isinstance(p[8], dict) else {}
+        ext = p[9:14]
         yield (
             icao,
             t0 + p[0],
             lat,
             lon,
             _int(alt),
-            alt == "ground",
+            None if alt is None else alt == "ground",  # unknown altitude is not "airborne"
             _num(p[4]),
             _num(p[5]),
             _int(p[6]),

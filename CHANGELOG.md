@@ -2,6 +2,16 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-16: Phase 1b, first real data (M1 complete)
+- MIT licence added for the code; data stays ODbL.
+- `gnss_hunter.ingest`: downloads one adsb.lol day, streams the split tar, keeps one region box, writes zstd Parquet, deletes raw parts. Download sizes checked against the GitHub API.
+- First run: 2026-12-15, Baltic box, 956 aircraft, 553,729 points, 12.2 MB Parquet, 240 s. Raw 3.4 GB deleted after conversion.
+- `docs/schema.md` (columns plus measured numbers) and `scripts/profile_parquet.py` (re-creates those numbers).
+- `docs/data-access.md`: tar layout confirmed (traces are gzip; an `acas/` folder also exists).
+- Fresh-agent review found no data-loss bugs. Fixed two edge cases it found: unknown altitude was stored as `on_ground = False` (now null), and points shorter than 8 fields would abort a run. The 2026-12-15 file was made before the first fix; the reviewer counted 1 affected point, which changes none of the quoted numbers.
+- Tests: 5 passing.
+- Repo published at https://github.com/townesbrownt/gnss-interference-hunter (public). History rewritten once to drop co-author trailers, at Townes's request.
+
 ## 2026-12-16: Phase 1a, project skeleton
 - Publishing policy settled and recorded: affected-area maps at H3 res 6, 1 day late; source estimates at H3 res 5, 7 days late. Stated in README.
 - Jamming vs spoofing labelling moved up to M2 (plan and design log).
