@@ -52,3 +52,13 @@ One entry per decision: date, decision, why, alternatives rejected.
 ## 2026-12-16: Use the plain `prod-0` release and verify downloaded sizes
 - Decision: the downloader takes all assets of `vYYYY.MM.DD-planes-readsb-prod-0` from the GitHub API and fails if a file size differs from the API's.
 - Rejected for now: automatic fallback to `staging-0` when prod is short (adsb.lol's advice); add it when a short day is hit.
+
+## 2026-12-16: Event detector: three per-point signs, merged into labelled events (phase 2a)
+- Decision: in DuckDB SQL (`gnss_hunter.detect`), flag each airborne point as `degraded` (last nic <= 4 or nac_p <= 4, carried forward up to 120 s), `dropout` (an ADS-B aircraft placed by MLAT), or `jump` (consecutive ADS-B positions within 120 s more than 5 km apart, implying a speed above 2 x ground speed + 200 kt). Flagged points less than 300 s apart form one event; events of fewer than 2 points are dropped.
+- Labels: `spoofing` when an event has only jumps and nic stayed >= 7 during them (the aircraft trusted a false position); `jamming` when it has only degraded/dropout points; `unknown` otherwise. Labelling from the start was Townes's priority (2026-12-16 entry).
+- Eligibility: only aircraft reporting nic >= 7 at some point that day (837 of 956 on 2026-12-15). Avionics that never claim good integrity would otherwise look jammed all day.
+- Why these numbers: on 2026-12-15 nic arrives every 27 s (median), 79 s (90th percentile), so a 120 s carry-forward covers normal gaps without bridging long silences. nic <= 4 means containment of 1 NM or worse; almost all low points are nic 0 with rc 0 (unknown containment), the typical jammed state. 2 x gs + 200 kt with a 5 km floor ignores position noise and normal turns.
+- Why `dropout` counts: when GNSS is lost the transponder stops sending position but is still heard, so readsb falls back to MLAT. This is the brief's "loss of position while the transponder is still heard".
+- Known weakness: `dropout` also fires at receiver-coverage edges, and 259 of 894 events are dropout-only. Phase 2b measures and filters this.
+- Mixed jump + degraded events are `unknown`, not `spoofing`, because a spoofer usually jams first; M4 adds tests that can separate them.
+- Rejected: Python loops per aircraft (slower, more code than window functions); one combined anomaly score (hides which sign fired, which the labels need); labelling any jump as spoofing (receivers' bad decodes also jump).

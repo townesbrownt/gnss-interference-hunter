@@ -2,6 +2,12 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-16: Phase 2a, event detector with labels
+- `gnss_hunter.detect`: per-point degraded / dropout / jump flags, merged into per-aircraft events labelled jamming, spoofing or unknown. Writes `data/events/<region>/<day>.parquet`.
+- `scripts/profile_events.py` re-creates the numbers below.
+- First run, Baltic 2026-12-15: 894 events from 384 of 837 eligible aircraft; 865 jamming, 29 unknown, 0 spoofing. 259 events are MLAT-dropout only and may be coverage artifacts (phase 2b). Degraded events start most often near the Gulf of Finland and east of Kaliningrad; not yet checked against public reports (phase 2b).
+- 6 detector tests on synthetic tracks (healthy, integrity collapse, MLAT dropout, spoof jump, never-good avionics, single glitch); 11 tests in total.
+
 ## 2026-12-16: Phase 1b, first real data (M1 complete)
 - MIT licence added for the code; data stays ODbL.
 - `gnss_hunter.ingest`: downloads one adsb.lol day, streams the split tar, keeps one region box, writes zstd Parquet, deletes raw parts. Download sizes checked against the GitHub API.
