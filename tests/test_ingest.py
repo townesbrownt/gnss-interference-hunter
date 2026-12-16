@@ -1,0 +1,71 @@
+import gzip
+import io
+import json
+import tarfile
+
+import duckdb
+
+from gnss_hunter.ingest import REGIONS, convert, trace_rows
+
+BALTIC = REGIONS["baltic"]
+
+# Shaped like readsb trace_full files (see docs/data-access.md).
+INSIDE = {
+    "icao": "4ca7b5",
+    "timestamp": 1765756800.0,
+    "trace": [
+        [0.0, 54.7, 20.5, 35000, 450.1, 90.0, 0, 0,
+         {"type": "adsb_icao", "flight": "RYR1AB  ", "nic": 8, "rc": 186, "nac_p": 9, "sil": 3, "rssi": -20.5},
+         "adsb_icao", 35500, None, None, None],
+        [5.0, 54.7, 20.6, 35000, 450.0, 90.0, 0, 0, None, "adsb_icao", 35500, None, None, None],
+        [10.0, 54.7, 20.7, "ground", 10.0, 180.0, 0, None,
+         {"nic": 0, "rc": 0, "nac_p": 0}, "adsb_icao", None, None, None, None],
+        [15.0, 40.0, 20.7, 35000, 450.0, 90.0, 0, 0, None, "mlat", None, None, None, None],  # outside
+    ],
+}
+OUTSIDE = {"icao": "a1b2c3", "timestamp": 1765756800.0, "trace": [[0.0, 30.0, -97.0, 5000, 200, 0, 0, 0, None]]}
+
+
+def make_tar_parts(tmp_path):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for t in (INSIDE, OUTSIDE):
+            data = gzip.compress(json.dumps(t).encode())
+            info = tarfile.TarInfo(f"traces/{t['icao'][-2:]}/trace_full_{t['icao']}.json")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        heat = b"x"
+        info = tarfile.TarInfo("heatmap/00.bin.ttf")
+        info.size = 1
+        tar.addfile(info, io.BytesIO(heat))
+    raw = buf.getvalue()
+    cut = len(raw) // 3  # split mid-file, like adsb.lol's .tar.aa / .tar.ab
+    a, b = tmp_path / "x.tar.aa", tmp_path / "x.tar.ab"
+    a.write_bytes(raw[:cut])
+    b.write_bytes(raw[cut:])
+    return [a, b]
+
+
+def test_trace_rows_maps_fields_and_filters_region():
+    rows = list(trace_rows(INSIDE, BALTIC))
+    assert len(rows) == 3
+    r0 = rows[0]
+    assert r0[0] == "4ca7b5" and r0[1] == 1765756800.0
+    assert r0[4] == 35000 and r0[5] is False
+    assert r0[10] == "adsb_icao" and r0[11] == 35500
+    assert r0[12:15] == (8, 186, 9) and r0[-1] == "RYR1AB"
+    assert rows[1][12] is None  # no aircraft object -> nulls, not carried forward
+    assert rows[2][4] is None and rows[2][5] is True  # "ground"
+
+
+def test_short_pre2022_points_are_accepted():
+    rows = list(trace_rows({"icao": "x", "timestamp": 0, "trace": [[1.0, 55.0, 20.0, 1000, 1, 2, 0, 0, None]]}, BALTIC))
+    assert rows[0][10] is None and rows[0][12] is None
+
+
+def test_convert_split_tar_to_parquet(tmp_path):
+    out = tmp_path / "out.parquet"
+    stats = convert(make_tar_parts(tmp_path), BALTIC, out)
+    assert stats == {"traces": 2, "aircraft_in_region": 1, "points": 3}
+    n, nic_max = duckdb.sql(f"select count(*), max(nic) from '{out.as_posix()}'").fetchall()[0]
+    assert (n, nic_max) == (3, 8)
