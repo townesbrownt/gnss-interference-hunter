@@ -17,10 +17,18 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Why: Townes wants everything contained in B:\ClaudeFiles. B: has 187 GB free; the estimate is about 15 GB with raw deleted after conversion, up to about 100 GB if 30 raw days are kept.
 - Rejected: D: (more space, but outside ClaudeFiles); a configurable data path (not needed while there is one location).
 
-## 2026-12-16: Responsible-publishing policy (open, must be settled before M1)
-- Brief's default: publish aggregated maps; publish localization only at the resolution already shown in published research and news, and with a delay; state the policy in the README.
-- Open: Townes to accept, change, or set the resolution and delay values.
+## 2026-12-16: Responsible-publishing policy
+- Decision (Townes, 2026-12-16):
+  - Affected-area maps (fraction of aircraft affected): H3 resolution 6 (about 36 km² per cell), published 1 day late.
+  - Jammer and spoofer source location estimates: snapped to H3 resolution 5 (about 250 km² per cell), published 7 days late.
+  - State this policy in the README and on the map.
+- Why: gpsjam.org and Flightradar24 already publish daily affected-area maps at about 250 km² or coarser, about 1 day late, so res 6 at 1 day adds detail without exposing anything a precise source estimate would. Pinpointing transmitters is the sensitive part, so source estimates get the coarser cell and the longer delay.
+- Rejected: publishing raw NLS source estimates with their full precision (could help target emitters); a 7-day delay on affected-area maps too (more cautious than what is already public, and it would make the map stale).
 
+## 2026-12-16: Jamming vs spoofing classification is a priority
+- Decision: the detector labels every event as jamming, spoofing, or unknown from M2 on, instead of waiting for M4. M4 then makes the spoofing tests rigorous (worked examples, MLAT checks).
+- Why: Townes ranks this as a key differentiator; most public maps lump the two together.
+- Rejected: one generic "interference" event type until M4 (would need rework of every M2/M3 output).
 ## 2026-12-16: No OpenSky; adsb.lol primary, ADS-B Exchange samples as second source
 - Decision: drop OpenSky Trino from the plan. Use adsb.lol daily dumps as the main source and the free ADS-B Exchange readsb-hist samples (first day of each month) as the independent second source for cross-checks.
 - Why: Townes prefers to avoid the OpenSky account and access application. adsb.lol alone carries the integrity fields the method needs (`nic`, `rc`, `nac_p`, `sil`), so no milestone depends on OpenSky.
