@@ -2,6 +2,9 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-16: Data location
+- Data lives in the repo's git-ignored `data/` on B:, per Townes; raw days deleted after conversion (design log).
+
 ## 2026-12-16: Drop OpenSky
 - Removed OpenSky from the plan at Townes's request; adsb.lol plus ADS-B Exchange monthly samples cover all milestones (design log entry).
 - GitHub CLI now installed on Townes's PC.

@@ -12,10 +12,10 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Why: uv gives a locked, reproducible environment from one command, which the reproducibility claim depends on, and it installs into a project `.venv` instead of system Python.
 - Rejected: plain pip + requirements.txt (no lock file, easy drift); conda (heavy, slower in CI).
 
-## 2026-12-16: Raw data on D: (proposed, needs Townes's confirmation)
-- Proposal: keep raw adsb.lol downloads and Parquet outputs on D: (410 GB free) and point `data/` there through a config path, keeping B: (187 GB free) for the repo.
-- Why: one adsb.lol day can be several GB compressed; D: has more headroom.
-- Open: Townes to confirm the drive.
+## 2026-12-16: Raw data stays on B: inside the repo's `data/` folder
+- Decision: raw downloads and Parquet outputs go in `data/` in the repo (B:\ClaudeFiles\...), which `.gitignore` already excludes. Raw day files are deleted once their Parquet is built, except for days under active work.
+- Why: Townes wants everything contained in B:\ClaudeFiles. B: has 187 GB free; the estimate is about 15 GB with raw deleted after conversion, up to about 100 GB if 30 raw days are kept.
+- Rejected: D: (more space, but outside ClaudeFiles); a configurable data path (not needed while there is one location).
 
 ## 2026-12-16: Responsible-publishing policy (open, must be settled before M1)
 - Brief's default: publish aggregated maps; publish localization only at the resolution already shown in published research and news, and with a delay; state the policy in the README.
