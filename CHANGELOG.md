@@ -2,6 +2,11 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-16: Phase 3a, synthetic-jammer injection harness
+- `gnss_hunter.inject`: `Jammer` (position, mast height, power range, on/off times, soft edge, dropout share), `clean()` removes real interference from eligible aircraft, `inject()` applies jammers with a radio-horizon reach model and returns the truth mask.
+- `scripts/injection_eval.py`: 20 random jammers in cleaned real Baltic traffic. No false alarms without a jammer; pooled recall 0.970, precision 0.981 per aircraft. This is an upper bound, since the injected signs are the detector's own (`docs/validation.md`).
+- 5 new tests (horizon value, horizon vs altitude, clean, detection only inside reach, time window); 21 tests pass. numpy added.
+
 ## 2026-12-16: Phase 2b, artifact filter, H3 grid, gpsjam check (M2 complete)
 - `gnss_hunter.aggregate`: corroboration filter (an event needs 2 other aircraft nearby in time and space), then distinct affected/total aircraft per H3 res-6 cell per day and per hour.
 - `scripts/compare_gpsjam.py`: compares our daily shares with gpsjam.org's same-day res-4 file. Rankings agree (Pearson 0.75, Spearman 0.67), and all 59 of gpsjam's >10% hexes are also >10% for us; our levels are higher, so they are not comparable. Details in new `docs/validation.md`.

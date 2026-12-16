@@ -9,6 +9,7 @@ authors = [{ name = "Townes Brown-Tomas" }]
 dependencies = [
     "duckdb>=2.0.1",
     "h3>=4.5.1",
+    "numpy>=2.4.6",
     "pyarrow>=26.0.1",
 ]
 

@@ -1,0 +1,114 @@
+"""Plant synthetic jammers with known positions into real traffic, for measuring the detector and localization.
+
+Two steps, both on a region-day table with the ingest schema:
+  clean()   make every eligible aircraft look healthy, so the real interference in the data
+            does not mix with the synthetic truth: MLAT points of ADS-B aircraft go back to
+            ADS-B, and reported integrity is set to good values (nic 8, rc 186 m, nac_p 9).
+            Positions, times and traffic density stay real.
+  inject()  for each point inside a jammer's reach while it is on, either drop the ADS-B
+            position (source becomes MLAT, integrity null) with probability dropout_prob, or
+            keep it with collapsed integrity (nic 0, rc 0, nac_p 0).
+Reach model: an aircraft is jammed when its ground distance to the jammer is below both the
+radio horizon (4/3-earth: 4.12 * (sqrt(h_jammer) + sqrt(h_aircraft)) km, heights in m) and the
+jammer's power-limited range. An optional soft edge makes the boundary probabilistic.
+"""
+
+import math
+from dataclasses import asdict, dataclass
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+
+GOOD = dict(nic=8, rc=186, nac_p=9)
+FT = 0.3048
+
+
+@dataclass
+class Jammer:
+    lat: float
+    lon: float
+    height_m: float = 10.0
+    range_km: float = 200.0  # power-limited reach
+    t_on: float | None = None  # Unix s; None = whole day
+    t_off: float | None = None
+    edge_km: float = 0.0  # 0 = hard edge; else logistic roll-off width
+    dropout_prob: float = 0.9  # 90% of affected points in real 2026-12-15 Baltic events were MLAT dropouts
+
+    def as_dict(self):
+        return asdict(self)
+
+
+def horizon_km(h_jammer_m, h_aircraft_m):
+    return 4.12 * (np.sqrt(np.maximum(h_jammer_m, 0)) + np.sqrt(np.maximum(h_aircraft_m, 0)))
+
+
+def ground_km(lat1, lon1, lat2, lon2):
+    p1, p2 = np.radians(lat1), np.radians(lat2)
+    a = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(np.radians(lon2 - lon1) / 2) ** 2
+    return 2 * 6371 * np.arcsin(np.sqrt(a))
+
+
+def jam_probability(j, lat, lon, alt_ft, ts):
+    """Probability each point is jammed by j (0 or 1 with a hard edge)."""
+    alt_m = np.nan_to_num(alt_ft, nan=0.0) * FT
+    reach = np.minimum(horizon_km(j.height_m, alt_m), j.range_km)
+    d = ground_km(j.lat, j.lon, lat, lon)
+    p = (d < reach).astype(float) if j.edge_km == 0 else 1 / (1 + np.exp((d - reach) / j.edge_km))
+    on = np.ones_like(d, dtype=bool)
+    if j.t_on is not None:
+        on &= ts >= j.t_on
+    if j.t_off is not None:
+        on &= ts < j.t_off
+    return np.where(on, p, 0.0)
+
+
+def _col(t, name, dtype=float):
+    return t.column(name).to_numpy(zero_copy_only=False).astype(dtype)
+
+
+def clean(t):
+    """Return t with eligible aircraft made healthy (see module doc)."""
+    nic = pc.fill_null(t.column("nic"), -1).to_numpy(zero_copy_only=False)
+    icao = t.column("icao").to_numpy(zero_copy_only=False)
+    eligible_set = {a for a, n in zip(icao, nic) if n >= 7}
+    eligible = np.array([a in eligible_set for a in icao])
+    src = np.array(t.column("source").to_pylist(), dtype=object)
+    src[eligible & (src == "mlat")] = "adsb_icao"
+    t = t.set_column(t.schema.get_field_index("source"), "source", pa.array(src, pa.string()))
+    for k, v in GOOD.items():
+        col = t.column(k)
+        new = pc.if_else(pa.array(eligible & ~pc.is_null(col).to_numpy(zero_copy_only=False)), pa.scalar(v, col.type), col)
+        t = t.set_column(t.schema.get_field_index(k), k, new)
+    return t
+
+
+def inject(t, jammers, seed=0):
+    """Return (table with jamming applied, boolean array of points that were jammed)."""
+    rng = np.random.default_rng(seed)
+    lat, lon, ts = _col(t, "lat"), _col(t, "lon"), _col(t, "ts")
+    alt = np.array([math.nan if a is None else a for a in t.column("alt_baro").to_pylist()])
+    p_none = np.ones(len(lat))
+    num = np.zeros(len(lat))
+    den = np.zeros(len(lat))
+    for j in jammers:
+        pj = jam_probability(j, lat, lon, alt, ts)
+        p_none *= 1 - pj
+        num += pj * j.dropout_prob
+        den += pj
+    jammed = rng.random(len(lat)) < 1 - p_none
+    drop_share = np.divide(num, den, out=np.zeros_like(num), where=den > 0)
+    drop = jammed & (rng.random(len(lat)) < drop_share)
+    eligible_src = np.array([s is not None and s.startswith("adsb") for s in t.column("source").to_pylist()])
+    jammed &= eligible_src  # MLAT-only aircraft carry no GNSS position to lose
+    drop &= jammed
+    src = np.array(t.column("source").to_pylist(), dtype=object)
+    src[drop] = "mlat"
+    t = t.set_column(t.schema.get_field_index("source"), "source", pa.array(src, pa.string()))
+    for k in ("nic", "rc", "nac_p"):
+        col = t.column(k)
+        # only sampled values collapse; null stays null, as readsb reports integrity only every ~27 s
+        sampled = ~pc.is_null(col).to_numpy(zero_copy_only=False)
+        new = pc.if_else(pa.array(drop), pa.scalar(None, col.type), pc.if_else(pa.array(jammed & sampled), pa.scalar(0, col.type), col))
+        t = t.set_column(t.schema.get_field_index(k), k, new)
+    return t, jammed

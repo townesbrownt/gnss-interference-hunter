@@ -27,3 +27,16 @@ uv run python scripts/profile_events.py data/events/baltic/2026-12-15.parquet
 **Artifact filter.** Events need at least 2 other aircraft with events within 150 km and 15 min. It drops 43 of 897 events (4.8%): 17 of 259 dropout-only events (6.6%), 17 of 175 integrity-only (9.7%), 7 of 431 with both signs (1.6%), 2 of 3 jump-only. Kept: 854 events from 376 aircraft. Isolated events are rare on this day because jamming over the Baltic is widespread; the filter needs a quieter region to show its effect (open).
 
 **Not shown.** That every event is jamming rather than a coverage gap (no ground truth for individual events); results for any other day or region; anything about spoofing (2 spoofing-labelled events, not checked).
+
+## 2026-12-16: Detector on synthetic jammers in real traffic (M3, phase 3a)
+
+**Command.** `uv run python scripts/injection_eval.py data/parquet/baltic/2026-12-15.parquet 20 0`
+
+**Setup.** The real 2026-12-15 Baltic traffic is cleaned (real interference removed, `gnss_hunter.inject.clean`), then one random jammer is planted per trial: position inside the box (1° lat / 2° lon margin), mast 5-30 m, power range 100-300 km, on for 2-6 h. Truth = aircraft with at least 2 jammed points; detected = aircraft with a kept (corroborated) event.
+
+**Result.**
+- No jammer: 0 aircraft flagged after cleaning.
+- Pooled over 20 trials: recall 0.970, precision 0.981 (2,167 truth aircraft, 2,142 detected).
+- The weakest trials had few affected aircraft: trial 9 detected 7 of 12, and trial 19 had 1 truth aircraft and detected none, since a lone victim cannot pass the corroboration filter.
+
+**What this does not show.** The injected effects are the same signs the detector looks for (integrity collapse, MLAT dropout), so these numbers measure the detector's plumbing, event merging and corroboration filter on real traffic geometry and sampling, not whether real jamming looks like the model. The real-data check against gpsjam.org (above) covers that side.
