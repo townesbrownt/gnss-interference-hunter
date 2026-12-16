@@ -1,0 +1,31 @@
+import pyarrow as pa
+
+from gnss_hunter.aggregate import corroborate, grid
+
+
+def event(icao, start, lat, lon, n=0):
+    return dict(icao=icao, event_no=n, start_ts=float(start), end_ts=float(start + 600),
+                start_lat=lat, start_lon=lon, end_lat=lat, end_lon=lon + 0.5)
+
+
+def test_isolated_event_is_dropped_and_clustered_events_kept():
+    ev = pa.Table.from_pylist([
+        event("a", 0, 55.0, 20.0), event("b", 300, 55.5, 20.5), event("c", 900, 54.8, 21.0),  # cluster
+        event("d", 0, 59.5, 27.5),  # same time, ~500 km away
+        event("e", 20000, 55.0, 20.0),  # same place, hours later
+    ])
+    kept = {r["icao"]: r["kept"] for r in corroborate(ev).to_pylist()}
+    assert kept == {"a": True, "b": True, "c": True, "d": False, "e": False}
+
+
+def test_grid_counts_distinct_aircraft_and_affected():
+    pts = pa.Table.from_pylist([
+        dict(icao="a", ts=0.0, lat=55.0, lon=20.0, event_no=1),
+        dict(icao="a", ts=10.0, lat=55.0, lon=20.0, event_no=1),
+        dict(icao="b", ts=0.0, lat=55.0, lon=20.0, event_no=None),
+        dict(icao="c", ts=0.0, lat=55.0, lon=20.0, event_no=2),  # its event was not kept
+    ])
+    kept = pa.Table.from_pylist([dict(icao="a", event_no=1)])
+    daily, hourly = grid(pts, kept)
+    assert daily.num_rows == 1 and daily.column("n_aircraft")[0].as_py() == 3 and daily.column("n_affected")[0].as_py() == 1
+    assert hourly.num_rows == 1

@@ -2,6 +2,13 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-16: Phase 2b, artifact filter, H3 grid, gpsjam check (M2 complete)
+- `gnss_hunter.aggregate`: corroboration filter (an event needs 2 other aircraft nearby in time and space), then distinct affected/total aircraft per H3 res-6 cell per day and per hour.
+- `scripts/compare_gpsjam.py`: compares our daily shares with gpsjam.org's same-day res-4 file. Rankings agree (Pearson 0.75, Spearman 0.67), and all 59 of gpsjam's >10% hexes are also >10% for us; our levels are higher, so they are not comparable. Details in new `docs/validation.md`.
+- Artifact filter drops 43 of 897 events (4.8%).
+- Fresh-agent review found two bugs, both fixed with tests: spoofs longer than 5 min or one-way were silently dropped (now 2 spoofing events on 2026-12-15, unchecked), and duplicate timestamps multiplied rows.
+- `detect` gains `USE_DROPOUT` (for the comparison) and `points()`; 16 tests pass. `h3` added.
+
 ## 2026-12-16: Phase 2a, event detector with labels
 - `gnss_hunter.detect`: per-point degraded / dropout / jump flags, merged into per-aircraft events labelled jamming, spoofing or unknown. Writes `data/events/<region>/<day>.parquet`.
 - `scripts/profile_events.py` re-creates the numbers below.

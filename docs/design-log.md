@@ -62,3 +62,23 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Known weakness: `dropout` also fires at receiver-coverage edges, and 259 of 894 events are dropout-only. Phase 2b measures and filters this.
 - Mixed jump + degraded events are `unknown`, not `spoofing`, because a spoofer usually jams first; M4 adds tests that can separate them.
 - Rejected: Python loops per aircraft (slower, more code than window functions); one combined anomaly score (hides which sign fired, which the labels need); labelling any jump as spoofing (receivers' bad decodes also jump).
+
+## 2026-12-16: Coverage-artifact filter by corroboration (phase 2b)
+- Decision: keep an event only if at least 2 other aircraft have an event that overlaps it in time (with 15 min slack) and has an endpoint within 150 km of one of its endpoints.
+- Why: a jammer affects every aircraft within radio range, so real interference shows up across several aircraft at once; a coverage gap or avionics glitch usually hits one. The Stanford team found most ADS-B data losses are not interference (brief), so isolated events are the suspects.
+- Measured on 2026-12-15: drops 43 of 897 events (`docs/validation.md`).
+- Limits: matches on endpoints only, so a long event can be corroborated by an aircraft elsewhere on its path; in a quiet region a single real victim would be dropped. Rejected: a per-receiver coverage model (needs receiver positions adsb.lol does not publish); a fixed list of known coverage holes (not reproducible).
+
+## 2026-12-16: H3 res-6 grid counts distinct aircraft per cell per day and per hour
+- Decision: per cell and period, `n_aircraft` = distinct eligible airborne aircraft seen, `n_affected` = those with a point in a kept event in that cell. Written to `data/grid/<region>/<day>-{daily,hourly}-res6.parquet`.
+- Why: matches the publishing policy (res 6) and gpsjam's per-aircraft counting, so shares are robust to how often each aircraft reports. Counts are stored, not shares, so later steps can set minimum-sample rules.
+- Rejected: per-point shares (biased toward aircraft that report more often or loiter).
+
+## 2026-12-16: Validate against gpsjam.org's same-day file
+- Decision: compare per-hex shares on gpsjam's res-4 grid with Pearson and Spearman correlation and hotspot overlap (`scripts/compare_gpsjam.py`), with and without the MLAT dropout sign.
+- Why: independent receivers and definition, same day, public; this is the closest thing to ground truth for "known interference area".
+- Finding: rankings agree (r 0.75), levels do not, so we never quote our share next to gpsjam's as if comparable.
+
+## 2026-12-16: Fixes from the M2 review
+- Jump events are exempt from the 2-point minimum. Only the jump-out and jump-back points get the `jump` flag, so a spoof longer than 5 min, or one that never jumps back, made single-point events that were dropped. The detector could not label spoofing at all. Flagging the whole displaced stretch is left to M4.
+- `(icao, ts)` pairs repeat in 2% of rows with differing fields; the detector now keeps one row per pair (lowest source, lat, lon), so joins on `(icao, ts)` no longer multiply points.
