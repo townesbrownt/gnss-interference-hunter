@@ -2,6 +2,14 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-16: Phase 3b, jammer localization with calibrated uncertainty (M3 complete)
+- `gnss_hunter.localize`: `prepare()` turns detector points and kept events into a thinned km-frame dataset; `fit_nls` (logistic boundary least squares) and `fit_horizon` (radio-horizon circle fit on boundary crossings); Jacobian and aircraft-bootstrap covariances; ellipse and Mahalanobis helpers.
+- `scripts/localization_eval.py`: 40 injected jammers. NLS median error 2.7 km (90th pct 6.5 km); horizon fit 12.4 km (77.1 km). Raw ellipses are overconfident; bootstrap scaled 1.69x held the truth in 18 of 20 held-out trials at 95% (`docs/validation.md`).
+- Fresh-agent review found 4 bugs in the uncertainty code, all fixed with tests (bootstrap copies, collapsing edge width, singular covariance, robust-loss scaling), plus a crossing time-gap limit and deterministic thinning. Numbers above are from after the fixes.
+- `detect.points()` now includes `alt_baro`. scipy added. Soft jammer edges no longer overflow.
+- Repaired mixed text encodings in `docs/design-log.md` (some ² signs were not UTF-8 on GitHub).
+- 29 tests pass.
+
 ## 2026-12-16: Phase 3a, synthetic-jammer injection harness
 - `gnss_hunter.inject`: `Jammer` (position, mast height, power range, on/off times, soft edge, dropout share), `clean()` removes real interference from eligible aircraft, `inject()` applies jammers with a radio-horizon reach model and returns the truth mask.
 - `scripts/injection_eval.py`: 20 random jammers in cleaned real Baltic traffic. No false alarms without a jammer; pooled recall 0.970, precision 0.981 per aircraft. This is an upper bound, since the injected signs are the detector's own (`docs/validation.md`).

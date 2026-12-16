@@ -40,3 +40,27 @@ uv run python scripts/profile_events.py data/events/baltic/2026-12-15.parquet
 - The weakest trials had few affected aircraft: trial 9 detected 7 of 12, and trial 19 had 1 truth aircraft and detected none, since a lone victim cannot pass the corroboration filter.
 
 **What this does not show.** The injected effects are the same signs the detector looks for (integrity collapse, MLAT dropout), so these numbers measure the detector's plumbing, event merging and corroboration filter on real traffic geometry and sampling, not whether real jamming looks like the model. The real-data check against gpsjam.org (above) covers that side.
+
+## 2026-12-16: Jammer localization error and uncertainty calibration (M3, phase 3b)
+
+**Command.** `uv run python scripts/localization_eval.py data/parquet/baltic/2026-12-15.parquet 40 0 30` (about 15 min on Townes's PC).
+
+**Setup.** 40 random jammers planted in the cleaned real 2026-12-15 Baltic traffic, as in phase 3a, now with a random soft edge of 0-20 km. Each trial runs the detector and corroboration filter, takes the kept events' time span, and fits both localizers to which aircraft were and were not affected. The localizers assume a 10 m mast; the planted ones are 5-30 m. 30 aircraft-bootstrap refits per fit. Truth is used only for scoring.
+
+**Result.**
+
+| | Least squares (NLS) | Radio-horizon fit |
+|---|---|---|
+| Fits | 39 of 40 (1 trial had no kept events) | 38 of 40 (also 1 with too few crossings) |
+| Position error, median / 90th percentile | 2.7 / 6.5 km | 12.4 / 77.1 km |
+| Range error, median | 3.3 km | 13.9 km |
+| 95% ellipse contains truth: Jacobian / bootstrap | 0.10 / 0.64 | 0.26 / 0.45 |
+| Bootstrap scaled by a factor learned on odd trials, tested on even trials: 50% / 95% ellipse | x1.69: 0.65 / 0.90 (20 trials) | x1.96: 0.37 / 0.84 (19 trials) |
+
+- **NLS is the primary localizer.** It uses every affected and unaffected aircraft, not only the few boundary crossings.
+- **The horizon fit fails when the jammer's reach runs past the data.** Its worst trials (trial 14: 185 km, 17: 127 km, 3: 114 km) have long ranges near the box edge, so crossings sit on one side of the circle only. It underestimates range for the same reason.
+- **Raw uncertainty is overconfident.** The Jacobian covariance treats thousands of points as independent; the 95% ellipse held the truth in only 10% of trials. Resampling whole aircraft is better (64%) but still too small, because part of the error is model mismatch (mast height, soft edge), not sampling noise.
+- **A learned scale makes NLS ellipses roughly calibrated.** With the bootstrap ellipse enlarged 1.69x, the truth fell inside the 95% ellipse in 18 of 20 held-out trials, and inside the 50% ellipse in 13 of 20 (over-covers: errors are heavy-tailed, not Gaussian). 20 trials is a small sample; more trials and other days are needed before quoting a coverage number publicly.
+- **One gross failure.** Trial 18 had only 3 kept events and gave a 110 km error with a small range. Fits from a handful of events should not be published; a minimum-event rule is needed before M5.
+
+**Not shown.** Behaviour on real jammers (no ground truth); several simultaneous jammers; moving jammers; other days or regions.

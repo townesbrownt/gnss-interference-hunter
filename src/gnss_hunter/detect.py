@@ -110,7 +110,7 @@ def detect(parquet_path, **overrides):
 
 
 POINTS_SQL = CTES + """
-select a.icao, a.ts, a.lat, a.lon, n.event_no
+select a.icao, a.ts, a.lat, a.lon, a.alt_baro, n.event_no
 from air a left join numbered n using (icao, ts)
 """
 

@@ -19,10 +19,10 @@ One entry per decision: date, decision, why, alternatives rejected.
 
 ## 2026-12-16: Responsible-publishing policy
 - Decision (Townes, 2026-12-16):
-  - Affected-area maps (fraction of aircraft affected): H3 resolution 6 (about 36 km² per cell), published 1 day late.
-  - Jammer and spoofer source location estimates: snapped to H3 resolution 5 (about 250 km² per cell), published 7 days late.
+  - Affected-area maps (fraction of aircraft affected): H3 resolution 6 (about 36 kmÂ² per cell), published 1 day late.
+  - Jammer and spoofer source location estimates: snapped to H3 resolution 5 (about 250 kmÂ² per cell), published 7 days late.
   - State this policy in the README and on the map.
-- Why: gpsjam.org and Flightradar24 already publish daily affected-area maps at about 250 km² or coarser, about 1 day late, so res 6 at 1 day adds detail without exposing anything a precise source estimate would. Pinpointing transmitters is the sensitive part, so source estimates get the coarser cell and the longer delay.
+- Why: gpsjam.org and Flightradar24 already publish daily affected-area maps at about 250 kmÂ² or coarser, about 1 day late, so res 6 at 1 day adds detail without exposing anything a precise source estimate would. Pinpointing transmitters is the sensitive part, so source estimates get the coarser cell and the longer delay.
 - Rejected: publishing raw NLS source estimates with their full precision (could help target emitters); a 7-day delay on affected-area maps too (more cautious than what is already public, and it would make the map stale).
 
 ## 2026-12-16: Jamming vs spoofing classification is a priority
@@ -89,3 +89,25 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Why: positions, timing, traffic density and sampling stay real, which is what the localization error depends on, while the truth is known exactly. Cleaning first stops the heavy real Baltic jamming from mixing with the synthetic truth, so no extra download is needed. 90% dropout comes from the real kept events on 2026-12-15 (89.8% of affected points were MLAT dropouts).
 - Rejected: a quiet region without real jamming (extra download, and still not guaranteed clean); simulated flight tracks (geometry would not be real); free-space link budgets with J/S thresholds (adds unknown receiver parameters; a power range stands in for them and is what localization can estimate).
 - Known limit: the detector is scored on the same signs the model injects, so detector numbers from this harness are an upper bound (`docs/validation.md`). The harness is mainly for M3 localization, where the truth position is what matters.
+
+## 2026-12-16: Two localizers, NLS primary (phase 3b)
+- Model: a ground jammer with an assumed 10 m mast affects an aircraft at altitude h within ground distance R(h) = min(radio horizon, Rp), Rp the unknown power range.
+- NLS (`fit_nls`): least squares of each thinned point's affected 0/1 against a logistic of (R(h) - d) / s; unknowns x, y, log Rp, log s, with s >= 2 km.
+- Horizon (`fit_horizon`): robust (soft-L1) circle fit of boundary crossings to R(h); unknowns x, y, log Rp. Crossings near the cluster's start or end (15 min) are dropped, since there the jammer switched on or off rather than the aircraft leaving its reach; consecutive points must be at most 180 s apart.
+- Why both: the brief asks for both (Stanford NLS, "Jammer on the Horizon"). Measured, NLS is about 5x more accurate (`docs/validation.md`), so it is primary and the horizon fit is a cross-check.
+- Why fix the mast at 10 m: mast height and power range trade off and cannot both be resolved from aircraft at cruise; a fixed mast keeps the fit identifiable. The eval plants 5-30 m masts so the mismatch is counted in the error.
+- Points thinned to one per aircraft per 60 s, sorted first so the choice is deterministic.
+- Rejected: fitting mast height (unidentifiable); centroid of affected aircraft (biased toward busy airways); maximum-likelihood with per-aircraft random effects (more complex; the bootstrap covers the correlation).
+
+## 2026-12-16: Uncertainty from an aircraft bootstrap, scaled by a factor learned on injected jammers
+- Decision: report the bootstrap covariance (30 refits on aircraft resampled with replacement; each copy is treated as a separate aircraft) multiplied by a scale learned on injected trials, tested on held-out trials. Currently 1.69 for NLS (from 19 trials).
+- Why: the Jacobian covariance assumes independent points and covered the truth in 10% of trials at 95%; points of one aircraft are correlated, so the aircraft is the resampling unit. The bootstrap still misses model-mismatch error, so a scale learned against known truth is needed. That is the brief's "ellipses checked against injected synthetic jammers".
+- Rejected: Jacobian covariance (overconfident); a fixed km error floor (heteroscedastic errors made it 0 on a small sample).
+- Open: re-learn the scale on more trials and days before M5, and add a minimum-event rule after a 3-event fit failed by 110 km.
+
+## 2026-12-16: Fixes from the M3 review
+- Bootstrap copies of one aircraft shared an id, so the horizon fit saw their crossings once. Copies now get their own ids.
+- NLS let the edge width s go to 0 on sharp boundaries, collapsing residuals and the covariance to near zero. s is now >= 2 km.
+- The covariance used `inv`, which failed (NaN) when every reach was horizon-limited and Rp had no effect; it uses `pinv`, whose x, y block is still right.
+- The robust horizon fit mixed loss-weighted Jacobians with raw residuals; sigmaÂ² now comes from the robust cost.
+- Crossings could pair points hours apart; consecutive points must be at most 180 s apart.

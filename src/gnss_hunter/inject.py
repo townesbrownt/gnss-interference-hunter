@@ -54,7 +54,7 @@ def jam_probability(j, lat, lon, alt_ft, ts):
     alt_m = np.nan_to_num(alt_ft, nan=0.0) * FT
     reach = np.minimum(horizon_km(j.height_m, alt_m), j.range_km)
     d = ground_km(j.lat, j.lon, lat, lon)
-    p = (d < reach).astype(float) if j.edge_km == 0 else 1 / (1 + np.exp((d - reach) / j.edge_km))
+    p = (d < reach).astype(float) if j.edge_km == 0 else 1 / (1 + np.exp(np.clip((d - reach) / j.edge_km, -50, 50)))
     on = np.ones_like(d, dtype=bool)
     if j.t_on is not None:
         on &= ts >= j.t_on
