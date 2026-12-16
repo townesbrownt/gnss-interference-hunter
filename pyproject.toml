@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Detect and locate GNSS jamming and spoofing from public ADS-B data"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
 authors = [{ name = "Townes Brown-Tomas" }]
 dependencies = []
 

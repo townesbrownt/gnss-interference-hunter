@@ -16,3 +16,7 @@ Aircraft data from [adsb.lol](https://www.adsb.lol/), licensed under the [Open D
 ## Publishing policy
 
 Affected-area maps are published at H3 resolution 6 (about 36 km² per cell), 1 day late. Estimated locations of interference sources are snapped to H3 resolution 5 (about 250 km² per cell) and published 7 days late. Reasons are in `docs/design-log.md`.
+
+## License
+
+Code: MIT (see `LICENSE`). Data: ODbL 1.0, from adsb.lol.
