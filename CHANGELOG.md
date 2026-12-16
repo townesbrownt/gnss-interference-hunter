@@ -1,0 +1,11 @@
+# Changelog
+
+Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
+
+## 2026-12-16: Phase 0, project setup
+- Initialized the git repository (`main`), repo-local author set to Townes Brown-Tomas.
+- Added `.gitattributes` so line endings stay LF across Windows and CI.
+- Added `docs/plan.md`: phased plan mapping milestones M1 to M5 into small, check-in-sized steps.
+- Recorded the setup decisions (repo root, Python tooling, data drive proposal) in `docs/design-log.md`.
+- Checked the local environment: Python 3.13, uv 0.10, git 2.56 installed; duckdb, pyarrow and h3 not yet installed; GitHub CLI not installed; free space B: 187 GB, D: 410 GB.
+- Open before M1: the responsible-publishing policy and the data drive (see `docs/plan.md`).
