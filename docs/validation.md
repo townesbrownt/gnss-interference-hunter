@@ -64,3 +64,36 @@ uv run python scripts/profile_events.py data/events/baltic/2026-12-15.parquet
 - **One gross failure.** Trial 18 had only 3 kept events and gave a 110 km error with a small range. Fits from a handful of events should not be published; a minimum-event rule is needed before M5.
 
 **Not shown.** Behaviour on real jammers (no ground truth); several simultaneous jammers; moving jammers; other days or regions.
+
+## 2026-12-17: Spoofing detection (M4)
+
+**Commands.**
+```
+uv run python -m gnss_hunter.ingest 2026-12-15 --region baltic --release mlatonly-0
+uv run python scripts/spoofing_eval.py data/parquet/baltic/2026-12-15.parquet 10 0
+```
+
+**Independent position check.** adsb.lol publishes a daily `mlatonly` release: multilateration fixes computed from receiver timing, so they do not depend on the aircraft's GNSS. For 2026-12-15 it is 1.06 GB, and its Baltic box has 340,388 MLAT fixes for 846 aircraft. 202,811 fresh airborne ADS-B points (744 aircraft) have an MLAT fix of the same aircraft at most 10 s older. Their distance: median 0.58 km, 90th percentile 1.72 km, 99th percentile 2.73 km. The detector calls a point mismatched beyond 10 km when at least 3 of the 5 matched points around it are also beyond 10 km.
+
+**Worked example 1: the two "spoofing" events from M2 were false first positions after jamming.** Both were single position jumps right after a jamming spell, while the aircraft was being placed by MLAT:
+- BCS15N (440bcc) landing at Gdańsk: when ADS-B positions resumed, the first two put it at 53.43 N 16.42 E at 650 ft, about 150 km from its MLAT track. 15 s later it was correctly placed near Gdańsk airport.
+- SAS1790 (4ca660): ADS-B resumed at 59.07 N 21.48 E, about 75 km from where the next good position put it.
+- In both cases readsb flagged the first false position as stale but not the second, so skipping stale positions alone does not remove the jump. A third jump event (4caf16) started at a stale position and is gone.
+
+Both remaining events have a single jump with no jump back and no MLAT confirmation, so they are now labelled unknown.
+
+**Worked example 2: single-aircraft MLAT mismatches at good integrity were MLAT errors.** Five events had a sustained mismatch while the aircraft reported good integrity: FIN1172, BTI35G, BTI37D, KLM1307, SAS50B. All are single aircraft, 1-2 min long, and four are below 11,000 ft near an airport (Riga twice, Gdańsk, Stockholm), where fewer receivers see the aircraft and MLAT geometry is poor.
+- In BTI37D's case the MLAT track starts nearly stationary (49 kt) and accelerates to 343 kt over 2 min while the ADS-B track is steady at 280-315 kt on 349°: the MLAT solution was converging, not the aircraft being spoofed.
+- FIN1172's MLAT track (about 170 kt heading 345°, 115 km away) also disagrees with its steady ADS-B track (287 kt heading 49°). Which one is right cannot be settled from this data, so it stays unknown.
+
+Because no second aircraft nearby had spoofing evidence, all five are now labelled unknown (rule below).
+
+**Worked example 3: false positions at low integrity.** 21 events from 15 aircraft show sustained MLAT mismatches while integrity was low (nic 0). Seven of the 15 aircraft have Russian addresses; for example SDM6326 was up to 147 km from its MLAT track, and DLH895 up to 193 km. These broadcast positions are wrong, but with nic 0 the cause could be spoofing or inertial drift after GNSS loss, so they are labelled unknown, not spoofing. No public source has been checked for these flights, so no claim is made about them.
+
+**Result on the real day.** With real MLAT: 863 jamming, 36 unknown, 0 spoofing events. Six events that mix jamming signs with low-integrity mismatches moved from jamming to unknown.
+
+**Synthetic spoofers.** 10 trials in cleaned real traffic. Each shifts the positions of aircraft within 100-250 km of a random point by 20-150 km for 1-4 h, with integrity left good, and gives the detector synthetic MLAT at the true positions (0.6 km noise).
+- Pooled: recall 0.972, precision 0.998 per aircraft (492 truth, 479 detected).
+- Baseline with no spoofer: 0 aircraft labelled spoofing. Before the review fix, 2 were (SDM6662, SDM6329): cleaning resets their integrity to good but cannot fix their real false positions, which jump repeatedly. The jump rule now applies only where no MLAT fix covered the event, and here the synthetic MLAT (which copies the reported positions) agreed with them. So this baseline does not test those aircraft fairly.
+
+**Not shown.** Spoofers that move positions slowly (drag-off) rather than in one step: the MLAT check would catch these, but the harness only injects fixed offsets. Many aircraft spoofed to one shared false location: not tested, and there was none on this day. Days or regions where MLAT coverage is thinner.

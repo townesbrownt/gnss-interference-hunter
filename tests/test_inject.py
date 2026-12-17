@@ -56,3 +56,19 @@ def test_jammer_off_outside_its_time_window():
     _, jammed = inject(table(rows), [Jammer(lat=55.0, lon=17.0, range_km=500, t_on=500, t_off=1000)])
     ts = np.array([r["ts"] for r in rows])
     assert jammed[(ts >= 500) & (ts < 1000)].all() and not jammed[(ts < 500) | (ts >= 1000)].any()
+
+
+def test_spoofer_shifts_positions_in_reach_and_mlat_keeps_truth(tmp_path):
+    from gnss_hunter.aggregate import corroborate
+    from gnss_hunter.inject import Spoofer, spoof
+
+    rows = sum((flight(f"s{k}", lat=54.8 + 0.1 * k) for k in range(4)), [])
+    t, hit, mlat = spoof(table(rows), [Spoofer(lat=55.0, lon=17.0, range_km=80, offset_km=60, bearing_deg=0)])
+    lat0 = np.array([r["lat"] for r in rows])
+    assert hit.any() and np.allclose(t.column("lat").to_numpy()[hit] - lat0[hit], 60 / 111.195)
+    assert np.abs(mlat.column("lat").to_numpy() - lat0[::3]).max() < 0.05  # truth, not the shifted position
+    f, m = tmp_path / "t.parquet", tmp_path / "m.parquet"
+    pq.write_table(t, f)
+    pq.write_table(mlat, m)
+    ev = corroborate(detect(f, m)).to_pylist()
+    assert {e["icao"] for e in ev if e["label"] == "spoofing"} == {f"s{k}" for k in range(4)}

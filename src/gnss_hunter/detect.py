@@ -2,14 +2,20 @@
 
 Usage: uv run python -m gnss_hunter.detect data/parquet/baltic/2026-12-15.parquet
 
-Each airborne point gets up to three flags:
+Each airborne point gets up to four flags:
   degraded  integrity collapsed: last nic <= 4 or last nac_p <= 4 (values carried forward up to FFILL_S)
   dropout   an ADS-B aircraft is placed by MLAT instead: transponder heard, own GNSS position missing
-  jump      consecutive ADS-B positions imply a speed far above the reported ground speed
+  jump      consecutive fresh ADS-B positions imply a speed far above the reported ground speed
+            (readsb's stale positions, flags & 1, are skipped: each false jump on 2026-12-15 started at one)
+  mismatch  the reported position is over MLAT_KM from an independent MLAT fix (adsb.lol's mlatonly
+            release) for at least MLAT_RUN of the MLAT_WIN matched points around it; needs mlat_path
 Flagged points of one aircraft less than MERGE_GAP_S apart form one event. Labels:
-  spoofing  only jumps, and the aircraft still claimed good integrity (nic >= GOOD_NIC) during them
+  spoofing  a sustained MLAT mismatch while the aircraft still claimed good integrity (it trusts a false
+            position), or, where no MLAT fix covers the event, a jump out and back (2+ jumps) with good
+            integrity and nothing else.
+            A mismatch at low integrity stays unknown: it can also be inertial drift after GNSS loss.
   jamming   only degraded / dropout points
-  unknown   anything else (mixed signs, or jumps with low integrity); M4 refines these
+  unknown   anything else (mixed signs, a single unconfirmed jump, jumps with low integrity)
 Only aircraft that report nic >= GOOD_NIC at some point that day are eligible, so avionics
 that never report integrity are not counted as affected.
 Thresholds are first guesses from the 2026-12-15 Baltic data (docs/design-log.md); phase 2b measures them.
@@ -33,6 +39,10 @@ PARAMS = dict(
     JUMP_MARGIN_KT=200.0,
     MERGE_GAP_S=300,
     MIN_POINTS=2,  # jump events are exempt: a spoof shows only at its jump-out/jump-back points
+    MLAT_KM=10.0,  # ADS-B vs MLAT on 2026-12-15: median 0.58 km, 99th pct 2.7 km
+    MLAT_DT_S=10,  # MLAT fix must be at most this old
+    MLAT_WIN=5,
+    MLAT_RUN=3,  # sustained: 3 of 5 neighbouring matched points disagree; lone MLAT outliers do not count
     USE_DROPOUT=True,  # False counts only integrity collapse (for comparison with gpsjam.org)
 )
 
@@ -56,20 +66,38 @@ adsb as (
             + cos(radians(lat)) * cos(radians(lag(lat) over w))
               * pow(sin(radians(lon - lag(lon) over w) / 2), 2))) as km,
         greatest(gs, lag(gs) over w) as gs_max
-    from air where source like 'adsb%'
+    from air where source like 'adsb%' and coalesce(flags & 1, 0) = 0
     window w as (partition by icao order by ts)
+),
+mlat as (select icao, ts, lat, lon from ({MLAT_SRC}) where coalesce(flags & 1, 0) = 0),
+matched as (
+    select icao, ts, 2 * 6371 * asin(sqrt(
+            pow(sin(radians(m_lat - lat) / 2), 2)
+            + cos(radians(lat)) * cos(radians(m_lat)) * pow(sin(radians(m_lon - lon) / 2), 2))) as mlat_km
+    from (
+        select a.icao, a.ts, a.lat, a.lon, m.lat as m_lat, m.lon as m_lon, a.ts - m.ts as age
+        from (select * from air where source like 'adsb%' and coalesce(flags & 1, 0) = 0) a
+        asof join mlat m on a.icao = m.icao and a.ts >= m.ts
+    ) where age <= {MLAT_DT_S}
+),
+mismatched as (
+    select icao, ts, mlat_km, mlat_km > {MLAT_KM}
+        and sum((mlat_km > {MLAT_KM})::int) over (partition by icao order by ts
+            rows between {MLAT_WIN} // 2 preceding and {MLAT_WIN} // 2 following) >= {MLAT_RUN} as mismatch
+    from matched
 ),
 flagged as (
     select a.*,
         coalesce(a.nic_ff <= {LOW_NIC} or a.nacp_ff <= {LOW_NACP}, false) and a.source like 'adsb%' as degraded,
         {USE_DROPOUT} and a.source = 'mlat' as dropout,
         coalesce(j.dt > 0 and j.dt <= {JUMP_DT_S} and j.km > {JUMP_KM}
-            and j.km / (j.dt / 3600.0) / 1.852 > {JUMP_FACTOR} * coalesce(j.gs_max, 0) + {JUMP_MARGIN_KT}, false) as jump
-    from air a left join adsb j using (icao, ts)
+            and j.km / (j.dt / 3600.0) / 1.852 > {JUMP_FACTOR} * coalesce(j.gs_max, 0) + {JUMP_MARGIN_KT}, false) as jump,
+        coalesce(mm.mismatch, false) as mismatch, mm.mlat_km
+    from air a left join adsb j using (icao, ts) left join mismatched mm using (icao, ts)
 ),
 hits as (
     select *, case when ts - lag(ts) over (partition by icao order by ts) <= {MERGE_GAP_S} then 0 else 1 end as new_event
-    from flagged where degraded or dropout or jump
+    from flagged where degraded or dropout or jump or mismatch
 ),
 numbered as (select *, sum(new_event) over (partition by icao order by ts) as event_no from hits)
 """
@@ -84,15 +112,20 @@ select
     count(*) filter (where dropout) as n_dropout,
     count(*) filter (where jump) as n_jump,
     count(*) filter (where jump and nic_ff >= {GOOD_NIC}) as n_jump_good_nic,
+    count(*) filter (where mismatch) as n_mlat_mismatch,
+    count(*) filter (where mismatch and nic_ff >= {GOOD_NIC}) as n_mlat_mismatch_good_nic,
+    max(mlat_km) filter (where mismatch) as max_mlat_km,
     min(nic_ff) as min_nic,
     arg_min(lat, ts) as start_lat, arg_min(lon, ts) as start_lon,
     arg_max(lat, ts) as end_lat, arg_max(lon, ts) as end_lon,
     min(alt_baro) as min_alt, max(alt_baro) as max_alt,
     case
-        when count(*) filter (where degraded or dropout) = 0
+        when count(*) filter (where mismatch and nic_ff >= {GOOD_NIC}) >= {MLAT_RUN} then 'spoofing'
+        -- jump rule only where MLAT could not check: an MLAT fix agreeing with the position overrules a jump
+        when count(*) filter (where degraded or dropout) = 0 and count(*) filter (where jump) >= 2 and count(mlat_km) = 0
              and count(*) filter (where jump) = count(*) filter (where jump and nic_ff >= {GOOD_NIC})
             then 'spoofing'
-        when count(*) filter (where jump) = 0 then 'jamming'
+        when count(*) filter (where jump or mismatch) = 0 then 'jamming'
         else 'unknown'
     end as label
 from numbered
@@ -102,11 +135,25 @@ order by start_ts
 """
 
 
-def detect(parquet_path, **overrides):
+NO_MLAT = "select null::varchar as icao, null::double as ts, null::double as lat, null::double as lon, null::smallint as flags limit 0"
+
+
+def _run(sql, parquet_path, mlat_path, overrides):
+    params = {**PARAMS, **overrides, "MLAT_SRC": "select * from read_parquet($mlat)" if mlat_path else NO_MLAT}
+    args = {"path": str(parquet_path)} | ({"mlat": str(mlat_path)} if mlat_path else {})
+    return duckdb.connect().sql(sql.format(**params), params=args).to_arrow_table()
+
+
+def mlat_file(parquet_path):
+    """The matching mlatonly file (data/parquet/<region>-mlatonly/<day>.parquet), or None if not downloaded."""
+    p = Path(parquet_path).resolve()
+    m = p.parent.with_name(p.parent.name + "-mlatonly") / p.name
+    return m if m.exists() else None
+
+
+def detect(parquet_path, mlat_path=None, **overrides):
     """Return the events table (pyarrow) for one region-day Parquet file."""
-    params = {**PARAMS, **overrides}
-    sql = SQL.format(**params)
-    return duckdb.connect().sql(sql, params={"path": str(parquet_path)}).to_arrow_table()
+    return _run(SQL, parquet_path, mlat_path, overrides)
 
 
 POINTS_SQL = CTES + """
@@ -115,17 +162,16 @@ from air a left join numbered n using (icao, ts)
 """
 
 
-def points(parquet_path, **overrides):
+def points(parquet_path, mlat_path=None, **overrides):
     """Every airborne point of eligible aircraft, with the event_no it belongs to (null if unflagged)."""
-    sql = POINTS_SQL.format(**{**PARAMS, **overrides})
-    return duckdb.connect().sql(sql, params={"path": str(parquet_path)}).to_arrow_table()
+    return _run(POINTS_SQL, parquet_path, mlat_path, overrides)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("parquet", type=Path)
     a = ap.parse_args()
-    events = detect(a.parquet)
+    events = detect(a.parquet, mlat_file(a.parquet))
     out = Path("data/events") / a.parquet.parent.name / a.parquet.name
     out.parent.mkdir(parents=True, exist_ok=True)
     pq.write_table(events, out)

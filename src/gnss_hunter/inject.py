@@ -112,3 +112,48 @@ def inject(t, jammers, seed=0):
         new = pc.if_else(pa.array(drop), pa.scalar(None, col.type), pc.if_else(pa.array(jammed & sampled), pa.scalar(0, col.type), col))
         t = t.set_column(t.schema.get_field_index(k), k, new)
     return t, jammed
+
+
+@dataclass
+class Spoofer:
+    """Shifts the GNSS positions of aircraft in reach by a fixed offset; integrity stays good (the receiver is fooled)."""
+
+    lat: float
+    lon: float
+    range_km: float = 150.0
+    t_on: float | None = None
+    t_off: float | None = None
+    offset_km: float = 50.0
+    bearing_deg: float = 90.0
+
+
+def spoof(t, spoofers, mlat_every=3, mlat_noise_km=0.6, seed=0):
+    """Return (table with spoofed positions, spoofed mask, synthetic MLAT table at the true positions).
+
+    MLAT fixes are taken for every mlat_every-th fresh ADS-B point, 1 s earlier, with Gaussian noise
+    (0.6 km: the median ADS-B vs MLAT distance on 2026-12-15).
+    """
+    rng = np.random.default_rng(seed)
+    lat, lon, ts = _col(t, "lat"), _col(t, "lon"), _col(t, "ts")
+    alt = np.array([math.nan if a is None else a for a in t.column("alt_baro").to_pylist()])
+    adsb = np.array([s is not None and s.startswith("adsb") for s in t.column("source").to_pylist()])
+    new_lat, new_lon, hit = lat.copy(), lon.copy(), np.zeros(len(lat), dtype=bool)
+    for s in spoofers:
+        reach = Jammer(s.lat, s.lon, range_km=s.range_km, t_on=s.t_on, t_off=s.t_off)
+        m = adsb & ~hit & (jam_probability(reach, lat, lon, alt, ts) > 0.5)
+        b = np.radians(s.bearing_deg)
+        new_lat[m] += s.offset_km * np.cos(b) / 111.195
+        new_lon[m] += s.offset_km * np.sin(b) / (111.195 * np.cos(np.radians(lat[m])))
+        hit |= m
+    out = t.set_column(t.schema.get_field_index("lat"), "lat", pa.array(new_lat))
+    out = out.set_column(out.schema.get_field_index("lon"), "lon", pa.array(new_lon))
+    k = np.nonzero(adsb)[0][::mlat_every]
+    noise = rng.normal(0, mlat_noise_km / 1.1774, (2, len(k))) / 111.195  # 2-D median of the error = mlat_noise_km
+    mlat = pa.table({
+        "icao": t.column("icao").take(pa.array(k)),
+        "ts": pa.array(ts[k] - 1),
+        "lat": pa.array(lat[k] + noise[0]),
+        "lon": pa.array(lon[k] + noise[1] / np.cos(np.radians(lat[k]))),
+        "flags": pa.array(np.zeros(len(k), dtype=np.int16)),
+    })
+    return out, hit, mlat

@@ -54,12 +54,45 @@ def test_single_glitch_point_is_not_an_event(tmp_path):
     assert run(tmp_path, track("ffffff", 60, nic_at=lambda i: 0 if i == 30 else 8)) == []
 
 
-def test_long_and_one_way_spoofs_are_kept(tmp_path):
-    long_spoof = track("gggggg", 60, lon_at=lambda i: 20.0 + 0.0115 * i + (1.0 if 10 <= i < 50 else 0))
-    one_way = track("hhhhhh", 60, lon_at=lambda i: 20.0 + 0.0115 * i + (1.0 if i >= 20 else 0))
-    ev = run(tmp_path, long_spoof + one_way)
+def spoofed(icao, out_at, back_at=None):
+    return track(icao, 60, lon_at=lambda i: 20.0 + 0.0115 * i + (1.0 if out_at <= i < (back_at or 99) else 0))
+
+
+def mlat_truth(rows, tmp_path, outlier_at=()):
+    """MLAT fixes 1 s before each point at the true (unspoofed) position, plus optional lone outliers."""
+    m = [dict(icao=r["icao"], ts=r["ts"] - 1, lat=55.0, lon=20.0 + 0.0115 * i + (2.0 if i in outlier_at else 0), flags=0)
+         for i, r in enumerate(rows)]
+    f = tmp_path / "mlat.parquet"
+    pq.write_table(pa.Table.from_pylist(m), f)
+    return f
+
+
+def test_unconfirmed_long_or_one_way_spoofs_are_unknown(tmp_path):
+    ev = run(tmp_path, spoofed("gggggg", 10, 50) + spoofed("hhhhhh", 20))
     assert sorted((e["icao"], e["label"]) for e in ev) == [
-        ("gggggg", "spoofing"), ("gggggg", "spoofing"), ("hhhhhh", "spoofing")]
+        ("gggggg", "unknown"), ("gggggg", "unknown"), ("hhhhhh", "unknown")]
+
+
+def test_mlat_confirms_long_and_one_way_spoofs(tmp_path):
+    for icao, rows in (("gggggg", spoofed("gggggg", 10, 50)), ("hhhhhh", spoofed("hhhhhh", 20))):
+        f = tmp_path / "day.parquet"
+        pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
+        ev = detect(f, mlat_truth(rows, tmp_path)).to_pylist()
+        assert len(ev) == 1 and ev[0]["label"] == "spoofing", icao
+        assert ev[0]["n_mlat_mismatch"] == 40 and ev[0]["max_mlat_km"] > 50
+
+
+def test_lone_mlat_outliers_are_ignored(tmp_path):
+    rows = track("kkkkkk", 60)
+    f = tmp_path / "day.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
+    assert detect(f, mlat_truth(rows, tmp_path, outlier_at=(10, 30, 31))).num_rows == 0
+
+
+def test_stale_positions_do_not_make_jumps(tmp_path):
+    rows = track("llllll", 60)
+    rows[30] = dict(rows[30], lon=rows[30]["lon"] + 1.0, flags=1)  # readsb marks it stale
+    assert run(tmp_path, rows) == []
 
 
 def test_duplicate_timestamps_do_not_multiply_points(tmp_path):
@@ -74,3 +107,21 @@ def test_dropout_can_be_switched_off(tmp_path):
     f = tmp_path / "d.parquet"
     pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
     assert detect(f, USE_DROPOUT=False).num_rows == 0
+
+
+def test_low_integrity_mismatch_alone_is_unknown_not_jamming(tmp_path):
+    rows = track("mmmmmm", 60, nic_at=lambda i: 6 if 15 <= i < 45 else 8,
+                 lon_at=lambda i: 20.0 + 0.0115 * i + 0.03 * max(0, min(i - 15, 45 - i)))  # slow drag-off, no jump
+    f = tmp_path / "day.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
+    ev = detect(f, mlat_truth(rows, tmp_path)).to_pylist()
+    assert [e["label"] for e in ev] == ["unknown"] and ev[0]["n_mlat_mismatch"] > 0
+
+
+def test_mlat_agreeing_with_a_glitch_overrules_the_jump_rule(tmp_path):
+    rows = track("nnnnnn", 60, lon_at=lambda i: 20.0 + 0.0115 * i + (1.0 if i == 30 else 0))
+    f = tmp_path / "day.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
+    m = mlat_truth([dict(r) for r in rows], tmp_path)
+    assert detect(f).to_pylist()[0]["label"] == "spoofing"  # no MLAT: jump out and back
+    assert detect(f, m).to_pylist()[0]["label"] == "unknown"

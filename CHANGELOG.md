@@ -2,6 +2,14 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-17: Phase 4, rigorous spoofing detection (M4)
+- `ingest --release mlatonly-0` fetches adsb.lol's MLAT-only day; `detect(path, mlat_path)` adds a sustained ADS-B-vs-MLAT mismatch flag (`detect.mlat_file()` finds the file automatically in `detect`/`aggregate`).
+- Jumps skip readsb stale positions; the spoofing label needs MLAT-confirmed false positions at good integrity or a jump out and back; a lone aircraft's spoofing label becomes unknown after corroboration.
+- `inject.spoof()` and `scripts/spoofing_eval.py`: 10 synthetic spoofers, recall 0.972, precision 0.998 per aircraft; no false spoofing labels without a spoofer.
+- Real 2026-12-15: 0 spoofing events (863 jamming, 36 unknown). Three worked examples in `docs/validation.md`: the M2 "spoofing" events were false first positions after jamming; good-integrity MLAT mismatches were MLAT errors near airports; low-integrity false positions (up to 193 km off) stay unknown.
+- Fresh-agent review found 2 labelling bugs, fixed with tests: low-integrity mismatches without jumps were labelled jamming, and the jump rule ignored MLAT that agreed with the position. Also fixed: `mlat_file` on a bare filename, the eval's report loop, synthetic MLAT noise scale. Numbers above are after the fixes.
+- New event columns: `n_mlat_mismatch`, `n_mlat_mismatch_good_nic`, `max_mlat_km`; corroborate adds `spoof_neighbors`. 36 tests pass.
+
 ## 2026-12-16: Phase 3b, jammer localization with calibrated uncertainty (M3 complete)
 - `gnss_hunter.localize`: `prepare()` turns detector points and kept events into a thinned km-frame dataset; `fit_nls` (logistic boundary least squares) and `fit_horizon` (radio-horizon circle fit on boundary crossings); Jacobian and aircraft-bootstrap covariances; ellipse and Mahalanobis helpers.
 - `scripts/localization_eval.py`: 40 injected jammers. NLS median error 2.7 km (90th pct 6.5 km); horizon fit 12.4 km (77.1 km). Raw ellipses are overconfident; bootstrap scaled 1.69x held the truth in 18 of 20 held-out trials at 95% (`docs/validation.md`).

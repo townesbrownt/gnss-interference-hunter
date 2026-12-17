@@ -111,3 +111,19 @@ One entry per decision: date, decision, why, alternatives rejected.
 - The covariance used `inv`, which failed (NaN) when every reach was horizon-limited and Rp had no effect; it uses `pinv`, whose x, y block is still right.
 - The robust horizon fit mixed loss-weighted Jacobians with raw residuals; sigma² now comes from the robust cost.
 - Crossings could pair points hours apart; consecutive points must be at most 180 s apart.
+
+## 2026-12-17: MLAT-only positions as the independent spoofing check (M4)
+- Decision: download adsb.lol's `mlatonly` release for the day (`ingest --release mlatonly-0`, 1.06 GB, under the 5 GB ask limit) and compare every fresh airborne ADS-B position with the latest MLAT fix of the same aircraft (as-of join, at most 10 s old). A point is mismatched beyond 10 km when at least 3 of the 5 matched points around it are too.
+- Why: MLAT comes from receiver timing, not the aircraft's GNSS, so it is the one public signal that can say the broadcast position is false while the aircraft still trusts it. ADS-B and MLAT agree to 0.58 km (median), 2.73 km (99th percentile) on 2026-12-15, so 10 km is far outside normal disagreement. Requiring 3 of 5 drops lone MLAT outliers.
+- Rejected: position-vs-velocity consistency alone (a spoofer can send a self-consistent track); jumps alone (miss one-way and slow spoofing; also fired on stale positions).
+
+## 2026-12-17: Stricter spoofing label
+- Skip readsb stale positions (`flags & 1`) when looking for jumps: each false jump on 2026-12-15 started at one. readsb did not flag every false position, so the single-jump rule below is what keeps them from being labelled spoofing.
+- `spoofing` needs a sustained MLAT mismatch at good integrity (nic >= 7), or, when no flagged point has an MLAT fix, a jump out and back (2+ jumps) at good integrity with nothing else firing. `jamming` needs no jumps and no mismatches. A single unconfirmed jump, or a mismatch at low integrity, is `unknown`. Why: low-integrity mismatches can be inertial drift after GNSS loss; single jumps are often decoding or stale-position errors.
+- After corroboration, a `spoofing` label stands only if at least one other aircraft within 150 km and 15 min also has a spoofing event; otherwise it becomes `unknown`. Why: spoofers, like jammers, cover an area; all five single-aircraft MLAT mismatches on 2026-12-15 looked like MLAT errors near airports (`docs/validation.md`). Cost: a spoofer that only one aircraft flies through is missed.
+- Rejected: labelling every sustained mismatch as spoofing (gave 26 "spoofing" events on 2026-12-15, mostly MLAT errors or low-integrity drift).
+
+## 2026-12-17: Synthetic spoofer harness
+- `inject.spoof()` shifts ADS-B positions of aircraft within a spoofer's reach (reach model shared with jammers) by a fixed offset and bearing, keeps integrity, and returns synthetic MLAT at the true positions (every 3rd fresh point, 1 s earlier, 0.6 km noise).
+- Why: tests the full spoofing path, MLAT match, 3-of-5 rule, labels and neighbour rule, with known truth on real traffic geometry.
+- Limit: fixed-offset spoofing only; cleaning cannot remove real false positions already in the data (2 baseline false labels).

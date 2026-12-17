@@ -5,6 +5,8 @@ Usage: uv run python -m gnss_hunter.aggregate data/parquet/baltic/2026-12-15.par
 Artifact filter: real jamming hits every aircraft in range, so an event is kept only if at
 least MIN_NEIGHBORS other aircraft have an event within NEIGHBOR_KM and NEIGHBOR_S of it.
 An isolated event from one aircraft is more likely a coverage gap or an avionics glitch.
+Likewise a spoofing label stands only if another aircraft nearby also has a spoofing event;
+otherwise it becomes unknown.
 
 Grid: for each H3 cell (resolution 6, about 36 km², per the publishing policy) and each day
 and hour, the number of eligible airborne aircraft seen and how many were in a kept event there.
@@ -19,9 +21,9 @@ import h3
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from gnss_hunter.detect import detect, points
+from gnss_hunter.detect import detect, mlat_file, points
 
-FILTER = dict(MIN_NEIGHBORS=2, NEIGHBOR_KM=150.0, NEIGHBOR_S=900)
+FILTER = dict(MIN_NEIGHBORS=2, NEIGHBOR_KM=150.0, NEIGHBOR_S=900, MIN_SPOOF_NEIGHBORS=1)
 RES = 6
 
 HAVERSINE = """create or replace macro km(la1, lo1, la2, lo2) as
@@ -29,18 +31,25 @@ HAVERSINE = """create or replace macro km(la1, lo1, la2, lo2) as
         + cos(radians(la1)) * cos(radians(la2)) * pow(sin(radians(lo2 - lo1) / 2), 2)))"""
 
 CORROBORATE = """
-select e.*, coalesce(n.neighbors, 0) as neighbors, coalesce(n.neighbors, 0) >= {MIN_NEIGHBORS} as kept
-from ev e left join (
-    select e.icao, e.event_no, count(distinct o.icao) as neighbors
-    from ev e join ev o
-      on o.icao <> e.icao
-     and o.start_ts <= e.end_ts + {NEIGHBOR_S} and o.end_ts >= e.start_ts - {NEIGHBOR_S}
-     and least(km(e.start_lat, e.start_lon, o.start_lat, o.start_lon),
-               km(e.start_lat, e.start_lon, o.end_lat, o.end_lon),
-               km(e.end_lat, e.end_lon, o.start_lat, o.start_lon),
-               km(e.end_lat, e.end_lon, o.end_lat, o.end_lon)) <= {NEIGHBOR_KM}
-    group by 1, 2
-) n using (icao, event_no)
+select * replace (
+        -- a lone aircraft's spoofing evidence is more often an MLAT or decoding error (docs/validation.md)
+        case when label = 'spoofing' and spoof_neighbors < {MIN_SPOOF_NEIGHBORS} then 'unknown' else label end as label),
+    neighbors >= {MIN_NEIGHBORS} as kept
+from (
+    select e.*, coalesce(n.neighbors, 0) as neighbors, coalesce(n.spoof_neighbors, 0) as spoof_neighbors
+    from ev e left join (
+        select e.icao, e.event_no, count(distinct o.icao) as neighbors,
+            count(distinct o.icao) filter (where o.label = 'spoofing') as spoof_neighbors
+        from ev e join ev o
+          on o.icao <> e.icao
+         and o.start_ts <= e.end_ts + {NEIGHBOR_S} and o.end_ts >= e.start_ts - {NEIGHBOR_S}
+         and least(km(e.start_lat, e.start_lon, o.start_lat, o.start_lon),
+                   km(e.start_lat, e.start_lon, o.end_lat, o.end_lon),
+                   km(e.end_lat, e.end_lon, o.start_lat, o.start_lon),
+                   km(e.end_lat, e.end_lon, o.end_lat, o.end_lon)) <= {NEIGHBOR_KM}
+        group by 1, 2
+    ) n using (icao, event_no)
+)
 order by start_ts
 """
 
@@ -78,9 +87,10 @@ def main():
     ap.add_argument("parquet", type=Path)
     a = ap.parse_args()
     region, day = a.parquet.parent.name, a.parquet.stem
-    events = corroborate(detect(a.parquet))
+    mlat = mlat_file(a.parquet)
+    events = corroborate(detect(a.parquet, mlat))
     kept = events.filter(events.column("kept"))
-    daily, hourly = grid(points(a.parquet), kept)
+    daily, hourly = grid(points(a.parquet, mlat), kept)
     out = Path("data/grid") / region
     out.mkdir(parents=True, exist_ok=True)
     pq.write_table(events, Path("data/events") / region / f"{day}.parquet")

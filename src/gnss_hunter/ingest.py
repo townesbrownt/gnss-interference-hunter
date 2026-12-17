@@ -143,9 +143,9 @@ def convert(parts, bbox, out_path):
     return {"traces": n_traces, "aircraft_in_region": n_hit, "points": table.num_rows}
 
 
-def download(day, raw_dir):
+def download(day, raw_dir, release="prod-0"):
     """Download all tar parts of the prod release for day (YYYY-MM-DD). Returns part paths."""
-    tag = f"v{day.replace('-', '.')}-planes-readsb-prod-0"
+    tag = f"v{day.replace('-', '.')}-planes-readsb-{release}"
     api = f"https://api.github.com/repos/{REPO.format(year=day[:4])}/releases/tags/{tag}"
     with urllib.request.urlopen(api) as r:
         assets = sorted(json.load(r)["assets"], key=lambda a: a["name"])
@@ -166,11 +166,14 @@ def main():
     ap.add_argument("day", help="YYYY-MM-DD")
     ap.add_argument("--region", default="baltic", choices=REGIONS)
     ap.add_argument("--data", default="data", type=Path)
+    ap.add_argument("--release", default="prod-0", choices=["prod-0", "mlatonly-0"],
+                    help="mlatonly-0: MLAT positions only, an independent check on reported GNSS positions")
     ap.add_argument("--keep-raw", action="store_true", help="keep the downloaded tar parts")
     a = ap.parse_args()
 
-    parts = download(a.day, a.data / "raw")
-    out = a.data / "parquet" / a.region / f"{a.day}.parquet"
+    parts = download(a.day, a.data / "raw", a.release)
+    region_dir = a.region if a.release == "prod-0" else f"{a.region}-{a.release.removesuffix('-0')}"
+    out = a.data / "parquet" / region_dir / f"{a.day}.parquet"
     start = time.time()
     stats = convert(parts, REGIONS[a.region], out)
     stats["seconds"] = round(time.time() - start)
