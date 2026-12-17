@@ -4,11 +4,17 @@ Usage: uv run python -m gnss_hunter.ingest 2026-12-15 --region baltic [--keep-ra
 """
 
 import argparse
+import functools
 import gzip
 import json
+import math
+import os
+import re
 import tarfile
 import time
 import urllib.request
+from collections import deque
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pyarrow as pa
@@ -62,7 +68,9 @@ class ChainedReader:
             if self._f is None:
                 if not self._paths:
                     break
-                self._f = open(self._paths.pop(0), "rb")
+                src = self._paths.pop(0)
+                # a URL streams straight from the release: no disk copy, and parsing overlaps the download
+                self._f = urllib.request.urlopen(src) if str(src).startswith("http") else open(src, "rb")
             chunk = self._f.read(-1 if n < 0 else n - len(out))
             if not chunk:
                 self._f.close()
@@ -112,46 +120,93 @@ def trace_rows(trace, bbox):
         )
 
 
-def iter_traces(fileobj):
-    """Yield parsed trace dicts from a streamed globe_history tar."""
+@functools.cache
+def region_pattern(bbox):
+    """Bytes regex matching a trace point `[t,lat,lon,` whose lat/lon integer parts fall in bbox.
+
+    A cheap superset test on the raw JSON: a trace with no match has no point in bbox, so it is
+    skipped without json.loads (most of the ingest time). Matches outside bbox are dropped later.
+    """
+    def ints(a, b):  # every integer-part string of a number in [a, b]
+        out = {str(i) for i in range(math.floor(a), math.ceil(b) + 1)}
+        return "|".join(out | ({"-0"} if a < 0 else set()))
+    lat0, lat1, lon0, lon1 = bbox
+    num = r"(?:\.\d*)?,\s*"
+    return re.compile(rf"\[\s*-?[\d.]+,\s*(?:{ints(lat0, lat1)}){num}(?:{ints(lon0, lon1)}){num}".encode())
+
+
+def parse_blobs(blobs, bbox):
+    """Worker: raw (maybe gzipped) trace files -> (n_traces, n_aircraft_in_region, rows)."""
+    pat = region_pattern(bbox)
+    rows, hits = [], 0
+    for data in blobs:
+        if data[:2] == b"\x1f\x8b":
+            data = gzip.decompress(data)
+        if not pat.search(data):
+            continue
+        r = list(trace_rows(json.loads(data), bbox))
+        rows += r
+        hits += bool(r)
+    return len(blobs), hits, rows
+
+
+def iter_blobs(fileobj, batch=256):
+    """Yield lists of raw trace_full file contents from a streamed globe_history tar."""
+    out = []
     with tarfile.open(fileobj=fileobj, mode="r|") as tar:
         for m in tar:
-            if not m.isfile() or "/traces/" not in "/" + m.name or "trace_full" not in m.name:
-                continue
-            data = tar.extractfile(m).read()
-            if data[:2] == b"\x1f\x8b":
-                data = gzip.decompress(data)
-            yield json.loads(data)
+            if m.isfile() and "/traces/" in "/" + m.name and "trace_full" in m.name:
+                out.append(tar.extractfile(m).read())
+                if len(out) == batch:
+                    yield out
+                    out = []
+    if out:
+        yield out
 
 
-def convert(parts, bbox, out_path):
-    """Stream the tar parts and write the region's points to one Parquet file. Returns stats."""
-    cols = {f.name: [] for f in SCHEMA}
-    names = SCHEMA.names
-    n_traces = n_hit = 0
-    for trace in iter_traces(ChainedReader(parts)):
-        n_traces += 1
-        hit = False
-        for row in trace_rows(trace, bbox):
-            hit = True
-            for k, v in zip(names, row):
-                cols[k].append(v)
-        n_hit += hit
-    table = pa.table(cols, schema=SCHEMA)
+def convert(parts, bbox, out_path, workers=None):
+    """Stream the tar parts (paths or URLs) and write the region's points to one Parquet file.
+
+    The tar is read in this process; decompressing and parsing run in a process pool.
+    Returns stats.
+    """
+    workers = workers or os.cpu_count() or 1
+    rows, n_traces, n_hit = [], 0, 0
+    pending = deque()
+
+    def collect():
+        nonlocal n_traces, n_hit
+        t, h, r = pending.popleft().result()
+        n_traces, n_hit = n_traces + t, n_hit + h
+        rows.extend(r)
+
+    with ProcessPoolExecutor(workers) as pool:
+        for blobs in iter_blobs(ChainedReader(parts)):
+            if len(pending) >= 2 * workers:  # bounded: never hold more than a few batches in memory
+                collect()
+            pending.append(pool.submit(parse_blobs, blobs, bbox))
+        while pending:
+            collect()
+    cols = list(zip(*rows)) or [[] for _ in SCHEMA]
+    table = pa.table([pa.array(c, type=f.type) for c, f in zip(cols, SCHEMA)], schema=SCHEMA)
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     pq.write_table(table, out_path, compression="zstd")
     return {"traces": n_traces, "aircraft_in_region": n_hit, "points": table.num_rows}
 
 
-def download(day, raw_dir, release="prod-0"):
-    """Download all tar parts of the prod release for day (YYYY-MM-DD). Returns part paths."""
+def assets(day, release="prod-0"):
+    """The release's tar parts for day (YYYY-MM-DD), in order, as GitHub API asset dicts."""
     tag = f"v{day.replace('-', '.')}-planes-readsb-{release}"
     api = f"https://api.github.com/repos/{REPO.format(year=day[:4])}/releases/tags/{tag}"
     with urllib.request.urlopen(api) as r:
-        assets = sorted(json.load(r)["assets"], key=lambda a: a["name"])
+        return sorted(json.load(r)["assets"], key=lambda a: a["name"])
+
+
+def download(day, raw_dir, release="prod-0"):
+    """Download all tar parts of the release for day (YYYY-MM-DD). Returns part paths."""
     raw_dir.mkdir(parents=True, exist_ok=True)
     paths = []
-    for a in assets:
+    for a in assets(day, release):
         dest = raw_dir / a["name"]
         if not (dest.exists() and dest.stat().st_size == a["size"]):
             urllib.request.urlretrieve(a["browser_download_url"], dest)
@@ -168,10 +223,15 @@ def main():
     ap.add_argument("--data", default="data", type=Path)
     ap.add_argument("--release", default="prod-0", choices=["prod-0", "mlatonly-0"],
                     help="mlatonly-0: MLAT positions only, an independent check on reported GNSS positions")
-    ap.add_argument("--keep-raw", action="store_true", help="keep the downloaded tar parts")
+    ap.add_argument("--keep-raw", action="store_true",
+                    help="save the tar parts under data/raw and keep them (default: stream, nothing saved)")
     a = ap.parse_args()
 
-    parts = download(a.day, a.data / "raw", a.release)
+    if a.keep_raw:
+        parts = download(a.day, a.data / "raw", a.release)
+    else:
+        # shortcut: a dropped connection fails the run (no resume); retry the run, or use --keep-raw
+        parts = [x["browser_download_url"] for x in assets(a.day, a.release)]
     region_dir = a.region if a.release == "prod-0" else f"{a.region}-{a.release.removesuffix('-0')}"
     out = a.data / "parquet" / region_dir / f"{a.day}.parquet"
     start = time.time()
@@ -179,9 +239,6 @@ def main():
     stats["seconds"] = round(time.time() - start)
     stats["parquet_mb"] = round(out.stat().st_size / 1e6, 1)
     print(json.dumps(stats))
-    if not a.keep_raw:
-        for p in parts:
-            p.unlink()
 
 
 if __name__ == "__main__":

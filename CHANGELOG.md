@@ -2,6 +2,10 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-17: Faster ingest
+- `ingest` streams the release into the parser (no raw copy on disk), skips trace files with no point in the region using a byte regex before JSON parsing, and parses in a process pool. On a 1.9 GB sample: 33 s before, 7.2 s on one core, 4.1 s on 4. Full 2026-12-15 output matches the old file (one row now correctly has unknown ground state).
+- Test: the prefilter never misses a point inside the box (random points, two boxes, compact and spaced JSON). 40 tests pass.
+
 ## 2026-12-17: Phase 5a, public map on GitHub Pages
 - `gnss_hunter.export`: daily grid to `site/data/<region>/<day>.json` (counts per H3 res-6 cell) and `site/data/index.json`; refuses days inside the 1-day delay and cells finer than res 6; drops cells with fewer than 3 aircraft. 3 tests; 39 tests pass.
 - `site/index.html`: MapLibre map with day selector, legend, hover counts, method and policy notes, adsb.lol ODbL and OpenStreetMap credits. Checked in a local browser with the 2026-12-15 data (13,180 hexagons).

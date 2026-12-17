@@ -134,3 +134,10 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Why: no server to run, free on GitHub Pages, and counts instead of polygons keep the daily commit small (about 120 MB per year of history at this size). The page states the method, the policy and the gpsjam caveat, and credits adsb.lol (ODbL) and OpenStreetMap.
 - Daily refresh: one GitHub Actions workflow (`site.yml`) downloads the day (about 4.5 GB, under the runner's disk), runs ingest, aggregate and export, commits `site/data` as github-actions[bot], then deploys Pages in the same run (pushes made with the workflow token do not trigger other workflows).
 - Rejected: storing GeoJSON (10x larger); a tile server or database (cost, upkeep); deck.gl (heavier than needed for one layer).
+
+## 2026-12-17: Faster ingest (housekeeping before 5b)
+- Measured the CI run first: of 6.5 min, parsing JSON took 5.2 min (82%), downloading about 1.1 min, detection and export 2 s. Only 956 of 64,426 trace files touch the Baltic box, so nearly all parsing was wasted.
+- Options compared on a 1.9 GB sample (7,383 traces, old code 33 s): a faster JSON library (orjson, new dependency, about 3x on the 82% only); a regex on every `,lat,lon,` pair (5.4 s, kept 776 traces); the same regex anchored on point starts `[t,lat,lon,` (1.8 s, kept 185, all 129 real hits); then a process pool. Picked the anchored regex plus the pool: no new dependency, and the full day's output matches the old Parquet row for row (one row differs, an unknown-altitude point the old file still marked airborne, from before the M1 fix).
+- The download now streams into the parser, so the two overlap and no raw copy is written. Rejected: HTTP range requests to skip tar members (the tar has no index, so it would take one request per member).
+- Limit: the 4.4 GB download is now the floor. 50x end to end is not reachable for one region and one day; the gain grows with regions per pass, because every byte downloaded can serve them all.
+- Shortcut: a dropped connection fails the run with no resume. The daily job can just run again; `--keep-raw` downloads with size checks.

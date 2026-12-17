@@ -36,7 +36,7 @@ Each point is an array:
 The integrity fields the detector needs live in index 8, which is null on most points (75% in the first Baltic day, see `docs/schema.md`).
 
 ### Working rules
-- `uv run python -m gnss_hunter.ingest YYYY-MM-DD --region baltic` downloads the day into `data/raw/` (git-ignored, on B:), streams the parts without extracting to disk, writes `data/parquet/<region>/<day>.parquet`, then deletes the raw parts (`--keep-raw` keeps them).
+- `uv run python -m gnss_hunter.ingest YYYY-MM-DD --region baltic` streams the day's tar parts straight from the release (nothing saved to disk) and writes `data/parquet/<region>/<day>.parquet`. A byte-level regex skips trace files with no point in the region before JSON parsing, and a process pool decompresses and parses in parallel. `--keep-raw` saves the parts under `data/raw/` and keeps them, for re-runs without downloading again.
 - Ask Townes before any single download over 5 GB.
 
 ## ADS-B Exchange samples (second source)
