@@ -24,10 +24,12 @@ def test_grid_counts_distinct_aircraft_and_affected():
         dict(icao="a", ts=10.0, lat=55.0, lon=20.0, event_no=1),
         dict(icao="b", ts=0.0, lat=55.0, lon=20.0, event_no=None),
         dict(icao="c", ts=0.0, lat=55.0, lon=20.0, event_no=2),  # its event was not kept
+        dict(icao="d", ts=0.0, lat=55.0, lon=20.0, event_no=1),
     ])
-    kept = pa.Table.from_pylist([dict(icao="a", event_no=1)])
+    kept = pa.Table.from_pylist([dict(icao="a", event_no=1, label="jamming"), dict(icao="d", event_no=1, label="spoofing")])
     daily, hourly = grid(pts, kept)
-    assert daily.num_rows == 1 and daily.column("n_aircraft")[0].as_py() == 3 and daily.column("n_affected")[0].as_py() == 1
+    row = daily.to_pylist()[0]
+    assert daily.num_rows == 1 and (row["n_aircraft"], row["n_affected"], row["n_jamming"], row["n_spoofing"]) == (4, 2, 1, 1)
     assert hourly.num_rows == 1
 
 

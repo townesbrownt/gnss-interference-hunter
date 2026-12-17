@@ -2,6 +2,10 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-17: Jamming and spoofing layers on the map
+- `aggregate.grid` also counts jamming and spoofing aircraft per cell; `export` writes `[n_aircraft, n_affected, n_jamming, n_spoofing]` per cell.
+- Map: a "Show" selector switches between all disruption, jamming and spoofing; the popup gives all three counts. 2026-12-15: 8,993 cells with affected aircraft, 8,860 with jamming, 0 with spoofing (as in M4).
+
 ## 2026-12-17: Faster ingest
 - `ingest` streams the release into the parser (no raw copy on disk), skips trace files with no point in the region using a byte regex before JSON parsing, and parses in a process pool. On a 1.9 GB sample: 33 s before, 7.2 s on one core, 4.1 s on 4. Full 2026-12-15 output matches the old file (one row now correctly has unknown ground state).
 - Test: the prefilter never misses a point inside the box (random points, two boxes, compact and spaced JSON). 40 tests pass.

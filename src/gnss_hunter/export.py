@@ -2,7 +2,7 @@
 
 Usage: uv run python -m gnss_hunter.export data/grid/baltic/2026-12-15-daily-res6.parquet
 
-Writes site/data/<region>/<day>.json ({"cells": {h3_cell: [n_aircraft, n_affected]}}) and adds the day
+Writes site/data/<region>/<day>.json ({"cells": {h3_cell: [n_aircraft, n_affected, n_jamming, n_spoofing]}}) and adds the day
 to site/data/index.json. The browser draws the hexagons with h3-js, so only counts are stored.
 Policy (docs/design-log.md): affected-area cells at resolution 6, at least 1 full day after the data day.
 Cells seen by fewer than MIN_AIRCRAFT aircraft are left out: their share means little.
@@ -29,11 +29,12 @@ def export(grid_path, site_dir="site", today=None):
         raise ValueError(f"{day} is inside the {DELAY_DAYS}-day publishing delay")
     t = pq.read_table(grid_path)
     cells = {}
-    for c, n, a in zip(*(t.column(k).to_pylist() for k in ("cell", "n_aircraft", "n_affected"))):
+    keys = ("cell", "n_aircraft", "n_affected", "n_jamming", "n_spoofing")
+    for c, n, *counts in zip(*(t.column(k).to_pylist() for k in keys)):
         if h3.get_resolution(c) != RES:
             raise ValueError(f"cell {c} is not resolution {RES}")
         if n >= MIN_AIRCRAFT:
-            cells[c] = [n, a]
+            cells[c] = [n, *counts]
     out = Path(site_dir) / "data" / region / f"{day}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"region": region, "day": day, "res": RES, "cells": cells}, separators=(",", ":")))

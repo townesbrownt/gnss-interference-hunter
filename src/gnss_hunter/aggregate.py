@@ -56,7 +56,9 @@ order by start_ts
 GRID = """
 select cell, {period} as period,
     count(distinct icao) as n_aircraft,
-    count(distinct icao) filter (where affected) as n_affected
+    count(distinct icao) filter (where affected) as n_affected,
+    count(distinct icao) filter (where label = 'jamming') as n_jamming,
+    count(distinct icao) filter (where label = 'spoofing') as n_spoofing
 from pts group by all order by all
 """
 
@@ -70,12 +72,12 @@ def corroborate(events, **overrides):
 
 
 def grid(pts, kept_events, res=RES):
-    """Return (daily, hourly) per-cell aircraft counts. pts: icao, ts, lat, lon, event_no."""
+    """Return (daily, hourly) per-cell aircraft counts, all affected and by label. pts: icao, ts, lat, lon, event_no."""
     cells = [h3.latlng_to_cell(la, lo, res) for la, lo in zip(pts.column("lat").to_pylist(), pts.column("lon").to_pylist())]
     con = duckdb.connect()
     con.register("raw", pts.append_column("cell", pa.array(cells)))
-    con.register("kept", kept_events.select(["icao", "event_no"]))
-    con.execute("""create view pts as select r.*, k.icao is not null as affected
+    con.register("kept", kept_events.select(["icao", "event_no", "label"]))
+    con.execute("""create view pts as select r.*, k.icao is not null as affected, k.label
                    from raw r left join kept k using (icao, event_no)""")
     daily = con.sql(GRID.format(period="cast(to_timestamp(ts) at time zone 'UTC' as date)")).to_arrow_table()
     hourly = con.sql(GRID.format(period="date_trunc('hour', to_timestamp(ts) at time zone 'UTC')")).to_arrow_table()

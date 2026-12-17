@@ -31,15 +31,21 @@
 <div id="map" role="region" aria-label="Map of affected aircraft share per hexagon"></div>
 <div id="panel">
   <h1>GNSS Interference Hunter</h1>
-  <p>Share of aircraft whose GPS was disrupted (jamming or spoofing signs) per hexagon of about 36 km², for one UTC day.</p>
+  <p>Share of aircraft whose GPS was disrupted per hexagon of about 36 km², for one UTC day.</p>
   <p><label for="day">Day</label><select id="day"></select></p>
+  <p><label for="kind">Show</label><select id="kind">
+    <option value="a">All disruption</option>
+    <option value="j">Jamming (GPS lost or degraded)</option>
+    <option value="s">Spoofing (confirmed false positions)</option>
+  </select></p>
   <div class="legend" aria-hidden="true"><span>0%</span><div class="bar"></div><span>100%</span></div>
-  <div class="ticks" aria-hidden="true"><span></span><span>share of aircraft affected</span><span></span></div>
-  <p class="small"><span class="nodata"></span>Traffic seen, no aircraft affected. Hexagons with fewer than 3 aircraft are not shown.</p>
+  <div class="ticks" aria-hidden="true"><span></span><span>share of aircraft</span><span></span></div>
+  <p class="small"><span class="nodata"></span>Traffic seen, none of the chosen kind. Hexagons with fewer than 3 aircraft are not shown.</p>
   <p id="status" class="small" aria-live="polite"></p>
   <details>
     <summary>How to read this</summary>
     <p class="small">An aircraft counts as affected in a hexagon if it reported collapsed GPS integrity there, lost its own GPS position while still being heard, or showed confirmed false positions, as part of an event seen by at least two other aircraft nearby.
+    Spoofing means positions shown false by independent multilateration (MLAT) or a jump away and back while integrity looked fine; events that fit neither label count only under "All disruption".
     Shares are higher than <a href="https://gpsjam.org/">gpsjam.org</a>'s because aircraft that lose their position entirely are counted; compare rankings, not percentages.
     Method, validation and limits: <a href="https://github.com/townesbrownt/gnss-interference-hunter/blob/main/docs/validation.md">docs/validation.md</a>.</p>
   </details>
@@ -59,42 +65,53 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl(), "top-right");
 const status = document.getElementById("status");
 const daySel = document.getElementById("day");
+const kindSel = document.getElementById("kind");
+const KIND = { a: "affected", j: "jamming", s: "spoofing" };
 
 function toGeoJSON(cells) {
-  return { type: "FeatureCollection", features: Object.entries(cells).map(([cell, [n, a]]) => ({
+  const k = kindSel.value;
+  return { type: "FeatureCollection", features: Object.entries(cells).map(([cell, [n, a, j = 0, s = 0]]) => ({
     type: "Feature",
-    properties: { n, a, share: a / n },
+    properties: { n, a, j, s, c: { a, j, s }[k], share: { a, j, s }[k] / n },
     geometry: { type: "Polygon", coordinates: [h3.cellToBoundary(cell, true)] },
   })) };
 }
 
+let cells = null, current = null;
 async function show(entry) {
   status.textContent = "Loading " + entry.day + "…";
   const res = await fetch(`data/${entry.region}/${entry.day}.json`);
   if (!res.ok) { status.textContent = "Could not load " + entry.day + "."; return; }
-  const data = toGeoJSON((await res.json()).cells);
+  cells = (await res.json()).cells; current = entry;
+  draw();
+}
+
+function draw() {
+  const entry = current, data = toGeoJSON(cells);
   if (map.getSource("cells")) map.getSource("cells").setData(data);
   else {
     map.addSource("cells", { type: "geojson", data });
     map.addLayer({ id: "cells", type: "fill", source: "cells", paint: {
-      "fill-color": ["case", ["==", ["get", "a"], 0], "#bdbdbd",
+      "fill-color": ["case", ["==", ["get", "c"], 0], "#bdbdbd",
         ["interpolate", ["linear"], ["get", "share"], 0, "#fff7bc", 0.25, "#fec44f", 0.5, "#fe9929", 0.75, "#d95f0e", 1, "#993404"]],
       "fill-opacity": 0.7,
     } });
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
     map.on("mousemove", "cells", e => {
       const p = e.features[0].properties;
-      popup.setLngLat(e.lngLat).setHTML(`${p.a} of ${p.n} aircraft affected (${Math.round(100 * p.share)}%)`).addTo(map);
+      popup.setLngLat(e.lngLat).setHTML(`${p.a} of ${p.n} aircraft affected (${Math.round(100 * p.a / p.n)}%)<br>jamming ${p.j}, spoofing ${p.s}`).addTo(map);
     });
     map.on("mouseleave", "cells", () => popup.remove());
   }
-  status.textContent = `${data.features.length.toLocaleString()} hexagons, ${entry.region}, ${entry.day} (UTC).`;
+  const hit = data.features.filter(f => f.properties.c > 0).length;
+  status.textContent = `${data.features.length.toLocaleString()} hexagons, ${hit.toLocaleString()} with ${KIND[kindSel.value]} aircraft, ${entry.region}, ${entry.day} (UTC).`;
 }
 
 map.on("load", async () => {
   const index = await (await fetch("data/index.json")).json();
   for (const e of index) daySel.add(new Option(`${e.day} (${e.region})`, JSON.stringify(e)));
   daySel.onchange = () => show(JSON.parse(daySel.value));
+  kindSel.onchange = () => cells && draw();
   if (index.length) show(index[0]);
 });
 </script>
