@@ -6,6 +6,7 @@ Progress log for the project, newest first. One entry per working session or mil
 - `gnss_hunter.export`: daily grid to `site/data/<region>/<day>.json` (counts per H3 res-6 cell) and `site/data/index.json`; refuses days inside the 1-day delay and cells finer than res 6; drops cells with fewer than 3 aircraft. 3 tests; 39 tests pass.
 - `site/index.html`: MapLibre map with day selector, legend, hover counts, method and policy notes, adsb.lol ODbL and OpenStreetMap credits. Checked in a local browser with the 2026-12-15 data (13,180 hexagons).
 - `.github/workflows/site.yml`: daily refresh (day before yesterday) and Pages deploy. README links the map and lists the pipeline commands.
+- First Actions test run of the refresh (2026-12-15) found two setup bugs: no `setup-uv@v10` tag (pinned v10.4.2) and `aggregate` not creating `data/events/<region>`. Run 50141459106 then passed: refresh 6m33s (ingest, detect, export), deploy 16s. The output matched the committed JSON, so no data commit.
 
 ## 2026-12-17: Phase 4, rigorous spoofing detection (M4)
 - `ingest --release mlatonly-0` fetches adsb.lol's MLAT-only day; `detect(path, mlat_path)` adds a sustained ADS-B-vs-MLAT mismatch flag (`detect.mlat_file()` finds the file automatically in `detect`/`aggregate`).
