@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # this action publishes no major-version tag
       - run: uv sync
       - name: Pick day
         run: echo "DAY=${{ inputs.day || '' }}" >> "$GITHUB_ENV"
