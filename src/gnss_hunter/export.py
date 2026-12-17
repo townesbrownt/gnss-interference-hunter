@@ -37,11 +37,11 @@ def export(grid_path, site_dir="site", today=None):
             cells[c] = [n, *counts]
     out = Path(site_dir) / "data" / region / f"{day}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"region": region, "day": day, "res": RES, "cells": cells}, separators=(",", ":")))
+    out.write_text(json.dumps({"region": region, "day": day, "res": RES, "cells": cells}, separators=(",", ":")), encoding="utf-8", newline="\n")
     index_path = Path(site_dir) / "data" / "index.json"
     index = json.loads(index_path.read_text()) if index_path.exists() else []
     index = sorted({(d["region"], d["day"]) for d in index} | {(region, day)}, key=lambda x: (x[1], x[0]), reverse=True)
-    index_path.write_text(json.dumps([{"region": r, "day": d} for r, d in index], indent=1))
+    index_path.write_text(json.dumps([{"region": r, "day": d} for r, d in index], indent=1), encoding="utf-8", newline="\n")
     return out
 
 
