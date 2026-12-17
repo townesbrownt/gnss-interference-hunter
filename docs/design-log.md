@@ -127,3 +127,10 @@ One entry per decision: date, decision, why, alternatives rejected.
 - `inject.spoof()` shifts ADS-B positions of aircraft within a spoofer's reach (reach model shared with jammers) by a fixed offset and bearing, keeps integrity, and returns synthetic MLAT at the true positions (every 3rd fresh point, 1 s earlier, 0.6 km noise).
 - Why: tests the full spoofing path, MLAT match, 3-of-5 rule, labels and neighbour rule, with known truth on real traffic geometry.
 - Limit: fixed-offset spoofing only; cleaning cannot remove real false positions already in the data (2 baseline false labels).
+
+## 2026-12-17: Public map: static page, counts only, hexagons drawn in the browser (phase 5a)
+- Decision: `site/index.html` is one static page using MapLibre GL and h3-js from a CDN, with an OpenFreeMap basemap (no API key). `gnss_hunter.export` writes per day only `{h3 cell: [aircraft, affected]}` (about 320 KB for the Baltic on 2026-12-15) plus an index of days.
+- Policy in code: `export` refuses any day newer than today minus 1 day and any cell not at resolution 6; cells with fewer than 3 aircraft are left out. The daily workflow processes the day before yesterday. Source-location estimates are not on the map yet; the earliest day they could be published for is 7 days after its data.
+- Why: no server to run, free on GitHub Pages, and counts instead of polygons keep the daily commit small (about 120 MB per year of history at this size). The page states the method, the policy and the gpsjam caveat, and credits adsb.lol (ODbL) and OpenStreetMap.
+- Daily refresh: one GitHub Actions workflow (`site.yml`) downloads the day (about 4.5 GB, under the runner's disk), runs ingest, aggregate and export, commits `site/data` as github-actions[bot], then deploys Pages in the same run (pushes made with the workflow token do not trigger other workflows).
+- Rejected: storing GeoJSON (10x larger); a tile server or database (cost, upkeep); deck.gl (heavier than needed for one layer).

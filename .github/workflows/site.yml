@@ -1,0 +1,69 @@
+# Daily refresh of the public map, and deploy to GitHub Pages.
+# refresh: processes the adsb.lol day from 2 days ago (its release appears the next day), so the
+#          map is always at least 1 day late, as the publishing policy requires. Commits site/data.
+# deploy:  publishes site/ to GitHub Pages after a refresh, a push that changes site/, or a manual run.
+name: site
+
+on:
+  schedule:
+    - cron: "30 7 * * *"
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "Day to process (YYYY-MM-DD); empty = deploy only"
+        required: false
+  push:
+    branches: [main]
+    paths: ["site/**"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event_name == 'schedule' || inputs.day != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: uv sync
+      - name: Pick day
+        run: echo "DAY=${{ inputs.day || '' }}" >> "$GITHUB_ENV"
+      - if: env.DAY == ''
+        run: echo "DAY=$(date -u -d '2 days ago' +%F)" >> "$GITHUB_ENV"
+      - run: uv run python -m gnss_hunter.ingest "$DAY" --region baltic
+      - run: uv run python -m gnss_hunter.ingest "$DAY" --region baltic --release mlatonly-0
+      - run: uv run python -m gnss_hunter.aggregate "data/parquet/baltic/$DAY.parquet"
+      - run: uv run python -m gnss_hunter.export "data/grid/baltic/$DAY-daily-res6.parquet"
+      - name: Commit map data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data
+          git commit -m "Map data for $DAY (baltic)" || echo "nothing to commit"
+          git push
+
+  deploy:
+    needs: refresh
+    if: always() && needs.refresh.result != 'failure' && needs.refresh.result != 'cancelled'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5

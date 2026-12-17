@@ -12,7 +12,7 @@ Each phase is small enough to finish in one session and ends with a check-in wit
 | 3a | M3 | Synthetic-jammer injection harness | Done 2026-12-16 |
 | 3b | M3 | NLS and radio-horizon localization, covariance + bootstrap uncertainty | Done 2026-12-16 (`docs/validation.md`) |
 | 4 | M4 | Rigorous spoofing tests: stale-safe jumps, MLAT check, neighbour rule (shared false location and slow drag-off not yet tested) | Done 2026-12-17 (`docs/validation.md`) |
-| 5a | M5 | Static map page (MapLibre) on GitHub Pages, scheduled refresh | Map live, ODbL credit shown |
+| 5a | M5 | Static map page (MapLibre) on GitHub Pages, scheduled refresh | Done 2026-12-17 |
 | 5b | M5 | README with real results, clip, fresh-agent review, every number re-run | Review findings fixed |
 
 ## Publishing policy

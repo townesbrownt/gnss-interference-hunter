@@ -2,12 +2,25 @@
 
 Open pipeline that detects GNSS jamming and spoofing from public ADS-B aircraft data, estimates where interference sources are with honest uncertainty, and publishes a regularly updated map. Work in progress: see `docs/plan.md` and `CHANGELOG.md`.
 
+**Map:** https://townesbrownt.github.io/gnss-interference-hunter/ (Baltic, updated daily, at least 1 day late).
+
 ## Setup
 
 ```
 uv sync
 uv run pytest
 ```
+
+## Pipeline
+
+```
+uv run python -m gnss_hunter.ingest 2026-12-15 --region baltic                       # adsb.lol day -> Parquet
+uv run python -m gnss_hunter.ingest 2026-12-15 --region baltic --release mlatonly-0  # independent MLAT positions
+uv run python -m gnss_hunter.aggregate data/parquet/baltic/2026-12-15.parquet       # events + H3 grid
+uv run python -m gnss_hunter.export data/grid/baltic/2026-12-15-daily-res6.parquet  # map data in site/
+```
+
+The `site` workflow in `.github/workflows/site.yml` runs these daily for the day before yesterday and deploys `site/` to GitHub Pages.
 
 ## Data
 

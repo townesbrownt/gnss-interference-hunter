@@ -2,6 +2,11 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-17: Phase 5a, public map on GitHub Pages
+- `gnss_hunter.export`: daily grid to `site/data/<region>/<day>.json` (counts per H3 res-6 cell) and `site/data/index.json`; refuses days inside the 1-day delay and cells finer than res 6; drops cells with fewer than 3 aircraft. 3 tests; 39 tests pass.
+- `site/index.html`: MapLibre map with day selector, legend, hover counts, method and policy notes, adsb.lol ODbL and OpenStreetMap credits. Checked in a local browser with the 2026-12-15 data (13,180 hexagons).
+- `.github/workflows/site.yml`: daily refresh (day before yesterday) and Pages deploy. README links the map and lists the pipeline commands.
+
 ## 2026-12-17: Phase 4, rigorous spoofing detection (M4)
 - `ingest --release mlatonly-0` fetches adsb.lol's MLAT-only day; `detect(path, mlat_path)` adds a sustained ADS-B-vs-MLAT mismatch flag (`detect.mlat_file()` finds the file automatically in `detect`/`aggregate`).
 - Jumps skip readsb stale positions; the spoofing label needs MLAT-confirmed false positions at good integrity or a jump out and back; a lone aircraft's spoofing label becomes unknown after corroboration.
