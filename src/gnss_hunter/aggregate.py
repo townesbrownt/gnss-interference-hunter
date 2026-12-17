@@ -93,6 +93,7 @@ def main():
     daily, hourly = grid(points(a.parquet, mlat), kept)
     out = Path("data/grid") / region
     out.mkdir(parents=True, exist_ok=True)
+    (Path("data/events") / region).mkdir(parents=True, exist_ok=True)
     pq.write_table(events, Path("data/events") / region / f"{day}.parquet")
     pq.write_table(daily, out / f"{day}-daily-res{RES}.parquet")
     pq.write_table(hourly, out / f"{day}-hourly-res{RES}.parquet")
