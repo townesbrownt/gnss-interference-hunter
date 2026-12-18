@@ -26,6 +26,8 @@ Open pipeline that detects GNSS jamming and spoofing from public ADS-B aircraft 
 | The same near St Petersburg, where aircraft are tracked from one side only (80 synthetic days) | 45 sources reported there, 3 over 50 km from a jammer; median error 18 to 20 km; about 0.6 of all findable jammers found in these runs |
 | Real events kept on the day | 3,115 jamming, 149 unknown, 0 spoofing across the four regions |
 
+The Baltic figures for 2026-12-15 use the smaller box in place before 2026-12-18 (see `docs/validation.md`).
+
 What these do not show: synthetic tests reuse the signs the detector looks for, so they test the pipeline, not whether real jamming looks like the model; the gpsjam comparison covers one day; there is almost no MLAT over the Black Sea and Middle East, so spoofing there is seen only as position jumps. The highest-interference hexagons in the Baltic sit along the Kaliningrad border, the area public reporting names as the region's most persistent interference zone ([Defense News, 2025-07-02](https://www.defensenews.com/global/europe/2025/07/02/researchers-home-in-on-origins-of-russias-baltic-gps-jamming/)).
 
 ## Setup
