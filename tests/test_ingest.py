@@ -1,13 +1,15 @@
 import gzip
 import io
 import json
+import os
+import random
 import tarfile
 
 import duckdb
+import pytest
 
-import random
-
-from gnss_hunter.ingest import REGIONS, convert, region_pattern, trace_rows
+from gnss_hunter import ingest
+from gnss_hunter.ingest import REGIONS, check_disk, convert, default_workers, region_pattern, trace_rows
 
 BALTIC = REGIONS["baltic"]
 
@@ -100,3 +102,12 @@ def test_regions_do_not_overlap():
     for i, a in enumerate(boxes):
         for b in boxes[i + 1:]:
             assert a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2], (a, b)
+
+
+def test_pc_safeguards(tmp_path, monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    assert 1 <= default_workers() <= max(1, (os.cpu_count() or 1) // 2)
+    check_disk(tmp_path)  # this machine has room
+    monkeypatch.setattr(ingest, "MIN_FREE_GB", 10**9)
+    with pytest.raises(SystemExit, match="GB free"):
+        check_disk(tmp_path)

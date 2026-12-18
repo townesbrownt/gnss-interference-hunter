@@ -153,3 +153,8 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Decision: an MLAT fix counts only if the MLAT track's speed over 30-120 s is within 50% of the reported ground speed.
 - Rejected: requiring the ADS-B track to be implausible too (a careful spoofer produces a smooth false track, which is the case MLAT is for); excluding airports (spoofing near airports matters).
 - Cost: synthetic recall 0.972 to 0.965, precision 0.998 to 0.990.
+
+## 2026-12-18: Safeguards for runs on Townes's PC
+- Rule from Townes: anything that runs on their PC needs health and longevity precautions.
+- `ingest` (the only heavy step) now: uses half the cores off CI (all on GitHub's runner, detected by `CI`), with `--workers` to change it; runs at below-normal priority, which the parsing processes inherit; refuses to start if the data drive would drop under 10 GB free; and by default streams the release, so no 4.4 GB/day is written to disk (less SSD wear). Memory stays bounded: at most 2 batches per worker in flight.
+- Not done: reading CPU temperature (Windows gives no portable way without extra software). Lower priority and half the cores keep sustained load down instead.

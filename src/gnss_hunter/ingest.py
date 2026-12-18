@@ -10,6 +10,8 @@ import json
 import math
 import os
 import re
+import shutil
+import sys
 import tarfile
 import time
 import urllib.request
@@ -58,6 +60,36 @@ SCHEMA = pa.schema(
 )
 
 REPO = "adsblol/globe_history_{year}"
+
+# Safeguards for runs on Townes's PC (standing rule: protect the machine's health and lifespan).
+MIN_FREE_GB = 10  # refuse to start if the data drive has less free space than this
+
+
+def default_workers():
+    """All cores on a CI runner; on a personal machine half of them, so it stays responsive and cooler."""
+    n = os.cpu_count() or 1
+    return n if os.environ.get("CI") else max(1, n // 2)
+
+
+def be_gentle():
+    """Lower this process's priority (the parsing workers inherit it) so interactive use comes first."""
+    if hasattr(os, "nice"):
+        os.nice(10)
+    elif sys.platform == "win32":
+        import ctypes
+        BELOW_NORMAL_PRIORITY_CLASS = 0x4000
+        k32 = ctypes.windll.kernel32
+        k32.SetPriorityClass(k32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS)
+
+
+def check_disk(path, need_gb=0.0):
+    """Raise before writing anything if the drive holding path would drop under MIN_FREE_GB."""
+    path = Path(path)
+    path.mkdir(parents=True, exist_ok=True)
+    free_gb = shutil.disk_usage(path).free / 1e9
+    if free_gb - need_gb < MIN_FREE_GB:
+        raise SystemExit(f"only {free_gb:.0f} GB free on {path.resolve().anchor}; need {need_gb:.0f} GB plus "
+                         f"{MIN_FREE_GB} GB spare. Free some space or use another --data folder.")
 
 
 class ChainedReader:
@@ -180,7 +212,7 @@ def convert(parts, regions, workers=None):
     regions: {out_path: bbox}. The tar is read in this process; decompressing and parsing run in a
     process pool. Returns {"traces": n, str(out_path): {"aircraft_in_region": n, "points": n}}.
     """
-    workers = workers or os.cpu_count() or 1
+    workers = workers or default_workers()
     boxes = tuple((str(p), b) for p, b in regions.items())
     rows = {name: [] for name, _ in boxes}
     hits = dict.fromkeys(rows, 0)
@@ -241,10 +273,16 @@ def main():
     ap.add_argument("--data", default="data", type=Path)
     ap.add_argument("--release", default="prod-0", choices=["prod-0", "mlatonly-0"],
                     help="mlatonly-0: MLAT positions only, an independent check on reported GNSS positions")
+    ap.add_argument("--workers", type=int, default=default_workers(),
+                    help="parsing processes (default: all cores on CI, half on a personal machine)")
     ap.add_argument("--keep-raw", action="store_true",
                     help="save the tar parts under data/raw and keep them (default: stream, nothing saved)")
     a = ap.parse_args()
 
+    be_gentle()
+    # streaming writes only the Parquet output (tens of MB); --keep-raw also stores the whole release
+    raw_gb = sum(x["size"] for x in assets(a.day, a.release)) / 1e9 if a.keep_raw else 0
+    check_disk(a.data, raw_gb + 0.5)
     if a.keep_raw:
         parts = download(a.day, a.data / "raw", a.release)
     else:
@@ -253,7 +291,7 @@ def main():
     suffix = "" if a.release == "prod-0" else "-" + a.release.removesuffix("-0")
     outs = {a.data / "parquet" / f"{r}{suffix}" / f"{a.day}.parquet": REGIONS[r] for r in a.region}
     start = time.time()
-    stats = convert(parts, outs)
+    stats = convert(parts, outs, a.workers)
     stats["seconds"] = round(time.time() - start)
     for out in outs:
         stats[str(out)]["parquet_mb"] = round(out.stat().st_size / 1e6, 1)

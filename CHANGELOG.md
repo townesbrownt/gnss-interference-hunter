@@ -2,6 +2,9 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-18: PC safeguards
+- `ingest` on a personal machine: half the cores by default (`--workers`), below-normal priority, stops before writing if the data drive would fall under 10 GB free; streaming means no raw release on disk. Test for the defaults and the disk check; 43 tests pass.
+
 ## 2026-12-18: Four regions
 - `ingest` reads all regions in `REGIONS` (Baltic, Black Sea, Eastern Mediterranean, Middle East) in one pass by default; `convert` takes `{out_path: bbox}`. The daily workflow detects, grids and exports each region; the map has a region selector.
 - `detect`: MLAT fixes count only when the MLAT track's own speed matches the reported ground speed within 50%. Removed 5 false spoofing labels from stuck MLAT near Tel Aviv. Test tracks now move at their stated 450 kt.
