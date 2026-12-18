@@ -5,3 +5,4 @@ __pycache__/
 *.duckdb
 .env
 CLAUDE.local.md
+/site/data/sources/

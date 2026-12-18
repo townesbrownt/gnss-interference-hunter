@@ -56,6 +56,30 @@ jobs:
           git commit -m "Map data for $DAY" || echo "nothing to commit"
           git pull --rebase origin main
           git push
+      # Source estimates wait 7 full days, so a scheduled run goes back for an older day. Runs after the
+      # daily map is committed and has its own time limit: a failure here must not cost the map.
+      - name: Source estimates for an older day
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          S="${{ inputs.day || '' }}"
+          [ -n "$S" ] || S=$(date -u -d '8 days ago' +%F)
+          if [[ "$S" > "$(date -u -d '8 days ago' +%F)" ]]; then echo "$S is inside the delay"; exit 0; fi
+          r=baltic  # the only region in export.SOURCE_REGIONS
+          if [ "$S" != "$DAY" ]; then
+            uv run python -m gnss_hunter.ingest "$S" --region $r
+            uv run python -m gnss_hunter.ingest "$S" --region $r --release mlatonly-0
+          fi
+          if [ ! -f "site/data/$r/$S.json" ]; then
+            uv run python -m gnss_hunter.aggregate "data/parquet/$r/$S.parquet"
+            uv run python -m gnss_hunter.export "data/grid/$r/$S-daily-res6.parquet"
+          fi
+          uv run python -m gnss_hunter.sources "data/parquet/$r/$S.parquet"
+          uv run python -m gnss_hunter.export "data/sources/$r/$S.json"
+          git add site/data
+          git commit -m "Source estimates for $S" || exit 0
+          git pull --rebase origin main
+          git push
 
   deploy:
     needs: refresh

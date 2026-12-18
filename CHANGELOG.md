@@ -2,6 +2,13 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-18: Likely sources on the map (Baltic)
+- New `gnss_hunter.sources`: finds several jammers per day with a cross-validated multi-source fit, and reports one only if two 6-hour windows agree. `scripts/sources_eval.py` measures it on synthetic days.
+- `export` publishes sources as res-5 cells with a radius rounded up to 5 km, at least 7 full days late, Baltic only; everything else is refused. The 1-day delay for area maps now also counts full days.
+- Map: "Likely sources" layer with a toggle, uncertainty circle and explanation. Workflow: separate step for the older day, after the daily map is committed.
+- Fix: a trace point at exactly midnight put a second date in the Black Sea grid of 2026-12-10, which `export` refused; `aggregate` now drops points of other dates. It would have stopped the daily job.
+- Fresh review: 8 main findings, all fixed; the main one (synthetic test too kind where MLAT is missing) is why the layer is limited to the Baltic. 53 tests pass.
+
 ## 2026-12-18: Phase 5b review fixes and full re-run
 - Fresh review of everything since M4: 9 findings, all fixed. Detection: MLAT speed check now one-sided (a spoofer faking a stationary aircraft is no longer hidden), and MLAT-confirmed spoofing must last 60 s. Pipeline: prune keeps the day just ingested, 60 s network timeouts, 1 GB disk margin on CI, bot rebases before pushing, export refuses hourly grids, workers return Arrow tables. Map: stale responses ignored. 47 tests pass.
 - Every number in `docs/validation.md` re-run; old and new side by side there. Real spoofing events: still 0 in all four regions.

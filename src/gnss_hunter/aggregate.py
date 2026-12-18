@@ -13,6 +13,7 @@ and hour, the number of eligible airborne aircraft seen and how many were in a k
 """
 
 import argparse
+import datetime as dt
 import json
 from pathlib import Path
 
@@ -71,8 +72,15 @@ def corroborate(events, **overrides):
     return con.sql(CORROBORATE.format(**{**FILTER, **overrides})).to_arrow_table()
 
 
-def grid(pts, kept_events, res=RES):
-    """Return (daily, hourly) per-cell aircraft counts, all affected and by label. pts: icao, ts, lat, lon, event_no."""
+def grid(pts, kept_events, res=RES, day=None):
+    """Return (daily, hourly) per-cell aircraft counts, all affected and by label. pts: icao, ts, lat, lon, event_no.
+
+    day (YYYY-MM-DD) drops points of other UTC dates: a trace can end at exactly 00:00:00 of the next day.
+    """
+    if day:
+        t0 = dt.datetime.fromisoformat(day).replace(tzinfo=dt.timezone.utc).timestamp()
+        ts = pts.column("ts").to_numpy()
+        pts = pts.filter((ts >= t0) & (ts < t0 + 86400))
     cells = [h3.latlng_to_cell(la, lo, res) for la, lo in zip(pts.column("lat").to_pylist(), pts.column("lon").to_pylist())]
     con = duckdb.connect()
     con.register("raw", pts.append_column("cell", pa.array(cells)))
@@ -92,7 +100,7 @@ def main():
     mlat = mlat_file(a.parquet)
     events = corroborate(detect(a.parquet, mlat))
     kept = events.filter(events.column("kept"))
-    daily, hourly = grid(points(a.parquet, mlat), kept)
+    daily, hourly = grid(points(a.parquet, mlat), kept, day=day)
     out = Path("data/grid") / region
     out.mkdir(parents=True, exist_ok=True)
     (Path("data/events") / region).mkdir(parents=True, exist_ok=True)

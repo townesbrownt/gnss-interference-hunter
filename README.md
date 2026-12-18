@@ -22,6 +22,7 @@ Open pipeline that detects GNSS jamming and spoofing from public ADS-B aircraft 
 | Synthetic jammers planted in real traffic (20 trials) | recall 0.970, precision 0.986 |
 | Synthetic spoofers with MLAT (10 trials) | recall 0.949, precision 0.994; 0 false spoofing labels without a spoofer |
 | Jammer position from aircraft (40 synthetic trials) | median error 2.7 km, 90th percentile 6.6 km; 95% ellipse held the truth in 19 of 20 held-out trials |
+| Several jammers on one day, Baltic (80 synthetic days, 0-3 jammers each) | 67 sources reported, none over 50 km from a jammer; 41 of 45 findable jammers found; median error 4.5 km and 3.6 km on the two days used |
 | Real events kept on the day | 3,115 jamming, 149 unknown, 0 spoofing across the four regions |
 
 What these do not show: synthetic tests reuse the signs the detector looks for, so they test the pipeline, not whether real jamming looks like the model; the gpsjam comparison covers one day; there is almost no MLAT over the Black Sea and Middle East, so spoofing there is seen only as position jumps. The highest-interference hexagons in the Baltic sit along the Kaliningrad border, the area public reporting names as the region's most persistent interference zone ([Defense News, 2025-07-02](https://www.defensenews.com/global/europe/2025/07/02/researchers-home-in-on-origins-of-russias-baltic-gps-jamming/)).
@@ -40,9 +41,11 @@ uv run python -m gnss_hunter.ingest 2026-12-15                       # adsb.lol 
 uv run python -m gnss_hunter.ingest 2026-12-15 --release mlatonly-0  # independent MLAT positions
 uv run python -m gnss_hunter.aggregate data/parquet/baltic/2026-12-15.parquet       # events + H3 grid
 uv run python -m gnss_hunter.export data/grid/baltic/2026-12-15-daily-res6.parquet  # map data in site/
+uv run python -m gnss_hunter.sources data/parquet/baltic/2026-12-10.parquet  # likely jammer positions (local only)
+uv run python -m gnss_hunter.export data/sources/baltic/2026-12-10.json      # coarse cells for the map, after 7 days
 ```
 
-The `site` workflow in `.github/workflows/site.yml` runs these daily for the day before yesterday and deploys `site/` to GitHub Pages.
+The `site` workflow in `.github/workflows/site.yml` runs these daily for the day before yesterday (source estimates: for the day 8 days ago) and deploys `site/` to GitHub Pages.
 
 On a personal machine `ingest` uses half the CPU cores at below-normal priority, stops if the data drive would fall under 10 GB free, saves nothing of the raw release, and keeps only the newest 7 days of local files (`--keep-days`).
 
@@ -52,7 +55,7 @@ Aircraft data from [adsb.lol](https://www.adsb.lol/), licensed under the [Open D
 
 ## Publishing policy
 
-Affected-area maps are published at H3 resolution 6 (about 36 km² per cell), 1 day late. Estimated locations of interference sources are snapped to H3 resolution 5 (about 250 km² per cell) and published 7 days late. Reasons are in `docs/design-log.md`.
+Affected-area maps are published at H3 resolution 6 (about 36 km² per cell), 1 day late. Estimated locations of interference sources are snapped to H3 resolution 5 (about 250 km² per cell) and published at least 7 full days late. They cover the Baltic only: elsewhere too few aircraft are tracked by MLAT, and realistic tests gave false sources (`docs/validation.md`). Reasons are in `docs/design-log.md`.
 
 ## License
 

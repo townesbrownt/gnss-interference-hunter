@@ -169,3 +169,15 @@ One entry per decision: date, decision, why, alternatives rejected.
 - MLAT speed check made one-sided (drop MLAT only when slower than half the reported speed): the reported speed comes from the receiver being spoofed, so a two-sided check discarded MLAT exactly when a spoofer faked a stationary aircraft.
 - MLAT-confirmed spoofing needs at least 60 s of false positions. Rejected: an absolute MLAT speed cap (would also need tuning, and the duration rule removed every bad-MLAT case seen).
 - `prune` never deletes the day just ingested; downloads time out after 60 s without data; the free-space margin is 1 GB on CI (a runner has about 14 GB); the bot pulls before pushing; `export` refuses hourly grids; parsing workers return Arrow tables (smaller than Python rows held until the end); the map ignores out-of-date responses.
+
+## 2026-12-18: Source-location layer
+- Goal from Townes: show likely jammer locations on the map at the agreed level (res 5, 7 days late, minimum event count).
+- Decision: fit a sum of sources to each 6-hour window (`sources.py`) instead of clustering events first and fitting one jammer per cluster. Why: in the Baltic, events from different jammers overlap in space and time, so no clustering separates them, while aircraft that kept GPS between two sources do.
+- How many sources: add one at a time, keep it only if it predicts held-out aircraft better (8-fold cross-validation over whole aircraft, gain at least 3 standard errors). Rejected: a fixed number; BIC on points (points of one aircraft are correlated, so it accepts too many).
+- Position uncertainty: jackknife over the same 8 refits, which costs nothing extra (rejected here: the 30-refit bootstrap of `localize.py`, several times slower with many sources).
+- Gates to report a source: at least 20 affected aircraft it explains best, strength at least 0.3, radius at most 50 km, inside the region, and found again within 50 km in a second 6-hour window. Radius multiplied by 1.5, learned on synthetic days.
+- Baltic only (`export.SOURCE_REGIONS`): in the other regions MLAT is too sparse and realistic tests gave false or badly placed sources (docs/validation.md).
+- Only jamming events count as affected; points of unknown and spoofing events are left out.
+- Privacy of exact positions: they are written only under git-ignored `data/`, the module prints counts only (workflow logs are public), and `export` is the single gate: res-5 cell, radius rounded up to 5 km, refused until 7 full days after the day ended. The 1-day rule for area maps now also counts full days.
+- Workflow: each run also goes back 8 days for the source estimate, which means a second 4.5 GB download on GitHub's runner. Rejected: storing estimates until they are old enough (a public repo or its artifacts would leak them early). The step runs after the daily map is committed, with its own 30-minute limit, so its failure cannot cost the map. A missed day is not retried on its own; run the workflow by hand with that day.
+- Known limits: assumes fixed ground transmitters; close neighbours merge into one point; jammers on for less than two windows are missed on purpose.

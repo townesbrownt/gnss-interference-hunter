@@ -16,9 +16,12 @@ Each phase is small enough to finish in one session and ends with a check-in wit
 | 5b | M5 | README with real results, clip, fresh-agent review, every number re-run | Done 2026-12-18 (review: 9 findings fixed; re-run table in `docs/validation.md`; clip is a 5-frame GIF, `docs/demo.gif`) |
 | housekeeping | - | Faster ingest, four regions, jamming/spoofing layers, PC safeguards, storage cap | Done 2026-12-18 |
 
+## Done after M5
+- Source-location layer, Baltic only: 2026-12-18 (`docs/validation.md`).
+
 ## Open after M5
-- Source-location layer on the map (H3 res 5, 7 days late) with a minimum-event rule; clustering events across a day.
-- Re-learn the ellipse scale on more trials and days before quoting coverage publicly.
+- Source locations outside the Baltic (needs a model for aircraft that vanish where there is no MLAT).
+- A wider Baltic box, to bring the likely source near its north-east corner inside.
 - Spoofing cases not yet tested: many aircraft sent to one shared false location, slow drag-off.
 - Thin out old map days in git within about 2 years (about 320 MB a year at four regions).
 

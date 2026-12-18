@@ -1,18 +1,42 @@
 [
  {
   "region": "middle_east",
-  "day": "2026-12-15"
+  "day": "2026-12-15",
+  "sources": false
  },
  {
   "region": "east_med",
-  "day": "2026-12-15"
+  "day": "2026-12-15",
+  "sources": false
  },
  {
   "region": "black_sea",
-  "day": "2026-12-15"
+  "day": "2026-12-15",
+  "sources": false
  },
  {
   "region": "baltic",
-  "day": "2026-12-15"
+  "day": "2026-12-15",
+  "sources": false
+ },
+ {
+  "region": "middle_east",
+  "day": "2026-12-10",
+  "sources": false
+ },
+ {
+  "region": "east_med",
+  "day": "2026-12-10",
+  "sources": false
+ },
+ {
+  "region": "black_sea",
+  "day": "2026-12-10",
+  "sources": false
+ },
+ {
+  "region": "baltic",
+  "day": "2026-12-10",
+  "sources": true
  }
 ]

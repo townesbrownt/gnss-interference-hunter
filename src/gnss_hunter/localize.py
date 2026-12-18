@@ -53,6 +53,7 @@ def prepare(pts, kept, t0, t1, thin_s=60):
     """Build Data from detect.points() output and kept events, for times in [t0, t1].
 
     Keeps one point per aircraft per thin_s seconds; a point is affected if its event was kept.
+    Returns None if no point is affected.
     """
     keep = {(a, e) for a, e in zip(kept.column("icao").to_pylist(), kept.column("event_no").to_pylist())}
     pts = pts.sort_by([("icao", "ascending"), ("ts", "ascending")])  # thinning keeps the first point per slot
@@ -66,6 +67,8 @@ def prepare(pts, kept, t0, t1, thin_s=60):
             continue
         seen.add(slot)
         rows.append((la, lo, alt * FT, (a, e) in keep, a, t))
+    if not any(r[3] for r in rows):  # no affected points: nothing to locate
+        return None
     la, lo, h, aff, ac, ts = map(np.array, zip(*rows))
     d = Data(la, lo, h, aff.astype(int), ac, ts.astype(float))
     d.t0, d.t1 = t0, t1

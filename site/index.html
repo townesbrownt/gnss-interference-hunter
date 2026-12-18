@@ -42,6 +42,7 @@
   <div class="legend" aria-hidden="true"><span>0%</span><div class="bar"></div><span>100%</span></div>
   <div class="ticks" aria-hidden="true"><span></span><span>share of aircraft</span><span></span></div>
   <p class="small"><span class="nodata"></span>Traffic seen, none of the chosen kind. Hexagons with fewer than 3 aircraft are not shown.</p>
+  <p><label><input type="checkbox" id="srcOn" checked> Likely sources</label> <span id="srcNote" class="small"></span></p>
   <p id="status" class="small" aria-live="polite"></p>
   <details>
     <summary>How to read this</summary>
@@ -51,8 +52,13 @@
     Method, validation and limits: <a href="https://github.com/townesbrownt/gnss-interference-hunter/blob/main/docs/validation.md">docs/validation.md</a>.</p>
   </details>
   <details>
+    <summary>About likely sources</summary>
+    <p class="small">Blue hexagon: the best estimate of where a ground jammer would have to be to explain which aircraft lost GPS and which did not. Dashed circle: the uncertainty radius, meant to hold the true position about 95% of the time in tests with simulated jammers.
+    Shown only if at least two separate 6-hour periods of the day point to the same place. Several transmitters close together appear as one point between them, and ships or aircraft are not modelled. No source shown does not mean no jammer. Baltic only for now: elsewhere too few aircraft are tracked independently of GPS for the method to be reliable.</p>
+  </details>
+  <details>
     <summary>Publishing policy</summary>
-    <p class="small">Affected-area maps are published at about 36 km² resolution, at least 1 day after the data day. Estimated locations of interference sources will be shown only at about 250 km² resolution and at least 7 days late.</p>
+    <p class="small">Affected-area maps are published at about 36 km² resolution, at least 1 day after the data day. Estimated locations of interference sources are shown only as hexagons of about 250 km², at least 7 days late.</p>
   </details>
   <p class="small">Aircraft data: <a href="https://www.adsb.lol/">adsb.lol</a>, <a href="https://opendatacommons.org/licenses/odbl/1.0/">ODbL 1.0</a>. Basemap: <a href="https://openfreemap.org/">OpenFreeMap</a>, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.
   Code: <a href="https://github.com/townesbrownt/gnss-interference-hunter">GitHub</a> (MIT).</p>
@@ -80,7 +86,45 @@ function toGeoJSON(cells) {
   })) };
 }
 
-let cells = null, current = null;
+const srcOn = document.getElementById("srcOn"), srcNote = document.getElementById("srcNote");
+function sourcesGeoJSON(list) {
+  const features = [];
+  for (const s of list) {
+    const [lat, lon] = h3.cellToLatLng(s.cell), circle = [];
+    for (let i = 0; i <= 72; i++) {
+      const t = i * Math.PI / 36, dy = s.radius_km * Math.sin(t) / 111.195;
+      circle.push([lon + s.radius_km * Math.cos(t) / (111.195 * Math.cos(lat * Math.PI / 180)), lat + dy]);
+    }
+    features.push({ type: "Feature", properties: { kind: "circle" }, geometry: { type: "LineString", coordinates: circle } });
+    features.push({ type: "Feature", properties: { kind: "cell", radius: s.radius_km, windows: s.windows },
+                    geometry: { type: "Polygon", coordinates: [h3.cellToBoundary(s.cell, true)] } });
+  }
+  return { type: "FeatureCollection", features };
+}
+
+function noSources() {
+  if (current.region !== "baltic") return "(Baltic only for now)";
+  return Date.now() - Date.parse(current.day) < 10 * 864e5 ? "(published at least 7 days after the data day)" : "(not available for this day)";
+}
+
+function drawSources(list) {
+  const data = sourcesGeoJSON(srcOn.checked && list ? list : []);
+  srcNote.textContent = !list ? noSources() : list.length ? `(${list.length} found)` : "(none passed the checks)";
+  if (map.getSource("sources")) { map.getSource("sources").setData(data); return; }
+  map.addSource("sources", { type: "geojson", data });
+  map.addLayer({ id: "src-circle", type: "line", source: "sources", filter: ["==", ["get", "kind"], "circle"],
+                 paint: { "line-color": "#08306b", "line-width": 2, "line-dasharray": [3, 2] } });
+  map.addLayer({ id: "src-cell", type: "fill", source: "sources", filter: ["==", ["get", "kind"], "cell"],
+                 paint: { "fill-color": "#2171b5", "fill-opacity": 0.85, "fill-outline-color": "#08306b" } });
+  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
+  map.on("mousemove", "src-cell", e => {
+    const p = e.features[0].properties;
+    popup.setLngLat(e.lngLat).setHTML(`Likely source within ${p.radius} km<br>seen in ${p.windows} of 4 six-hour periods`).addTo(map);
+  });
+  map.on("mouseleave", "src-cell", () => popup.remove());
+}
+
+let cells = null, current = null, sources = null;
 let request = 0;  // a slow response for an earlier choice must not overwrite a newer one
 async function show(entry) {
   const mine = ++request;
@@ -89,9 +133,15 @@ async function show(entry) {
   if (!res.ok) { status.textContent = "Could not load " + entry.day + "."; return; }
   const newRegion = !current || current.region !== entry.region;
   const json = await res.json();
+  let list = null;
+  try {
+    const src = entry.sources ? await fetch(`data/${entry.region}/${entry.day}-sources.json`) : null;
+    if (src && src.ok) list = (await src.json()).sources;
+  } catch { /* the map still works without the source layer */ }
   if (mine !== request) return;
-  cells = json.cells; current = entry;
+  cells = json.cells; current = entry; sources = list;
   draw();
+  drawSources(sources);
   if (newRegion) {
     const pts = Object.keys(cells).map(c => h3.cellToLatLng(c));
     if (pts.length) map.fitBounds([[Math.min(...pts.map(p => p[1])), Math.min(...pts.map(p => p[0]))],
@@ -112,6 +162,7 @@ function draw() {
     } });
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
     map.on("mousemove", "cells", e => {
+      if (map.getLayer("src-cell") && map.queryRenderedFeatures(e.point, { layers: ["src-cell"] }).length) { popup.remove(); return; }
       const p = e.features[0].properties;
       popup.setLngLat(e.lngLat).setHTML(`${p.a} of ${p.n} aircraft affected (${Math.round(100 * p.a / p.n)}%)<br>jamming ${p.j}, spoofing ${p.s}`).addTo(map);
     });
@@ -132,6 +183,7 @@ map.on("load", async () => {
   regionSel.onchange = fillDays;
   daySel.onchange = () => show(JSON.parse(daySel.value));
   kindSel.onchange = () => cells && draw();
+  srcOn.onchange = () => cells && drawSources(sources);
   if (index.length) fillDays();
 });
 </script>

@@ -151,3 +151,33 @@ That brought back two short Tel Aviv events (WMT5600, 5 s; BBG442, 7 s) where ML
 Spoofing recall fell because synthetic victims that cross the spoofer's reach for under 60 s are now unknown. That is the intended trade: on this day every short MLAT disagreement checked by hand was bad MLAT.
 
 **Coverage limit found in the re-run.** In the Black Sea and Middle East the two gpsjam definitions give the same numbers, because adsb.lol has almost no MLAT there (6 and 51 aircraft). So jamming there is seen only through reported integrity, and spoofing only through jumps.
+
+## 2026-12-18: Finding several jammers in one day (source-location layer)
+
+**Commands.** (last arguments: trials, seed, region)
+```
+uv run python scripts/sources_eval.py 2026-12-15 40 1 baltic
+uv run python scripts/sources_eval.py 2026-12-15 16 1 east_med      # also black_sea, middle_east
+uv run python scripts/sources_eval.py 2026-12-10 40 2 baltic
+uv run python -m gnss_hunter.sources data/parquet/baltic/2026-12-10.parquet
+```
+
+**Setup.** Each trial is one real day of cleaned traffic with 0-3 random jammers (on for 6-24 h, range 100-300 km, soft edge 10-40 km, some up to 1 degree outside the region). Injected dropouts are deleted where no MLAT was received that day, because there a jammed aircraft simply vanishes. Trials without a jammer get 5% of aircraft with faulty avionics instead. "Findable" = inside the region and on for two whole 6-hour windows with at least 20 aircraft in range. "False" = over 50 km from every jammer.
+
+**Result.**
+
+| Region, day | Trials | Findable jammers found | Sources reported | False | Median error | 90th pct | Jammer inside the radius |
+|---|---|---|---|---|---|---|---|
+| Baltic, 2026-12-15 | 40 | 0.94 of 17 | 30 | 0 | 4.5 km | 11.5 km | 1.00 |
+| Baltic, 2026-12-10 | 40 | 0.89 of 28 | 37 | 0 | 3.6 km | 12.0 km | 1.00 |
+| East Med, 2026-12-15 | 16 | 0.17 of 6 | 6 | 2 | 36.7 km | 42.3 km | 0.17 |
+| Black Sea, 2026-12-15 | 16 | 0.00 of 4 | 1 | 1 | - | - | 0.00 |
+| Middle East, 2026-12-15 | 16 | 0.33 of 3 | 1 | 0 | 24.8 km | 24.8 km | 0.00 |
+
+- **The method works in the Baltic and fails elsewhere.** The reason is MLAT: on 2026-12-15 every 1-degree cell with traffic in the Baltic had some MLAT, against 4 of 70 in the Black Sea. Without it only the unaffected aircraft are seen near the jammer, which pushes the estimate away. So `export.SOURCE_REGIONS` allows the Baltic only.
+- **The first test was wrong.** It let every jammed aircraft stay visible through MLAT, in every region, and reported 43 sources with none false. A fresh review caught it by deleting dropouts where MLAT does not exist.
+- **The factor 1.5 on the radius** was learned in that first test (day 2026-12-15, seed 0, 18 sources). The table uses other seeds, so its last column is not the data the factor was fitted to.
+
+**Real data.** 2026-12-10 gives one Baltic source and none in the other regions. It lies in or just off Kaliningrad, where a team from Gdynia Maritime University traced jamming and spoofing to two coastal sites with ground receivers (Defense News, 2025-07-02: https://www.defensenews.com/global/europe/2025/07/02/researchers-home-in-on-origins-of-russias-baltic-gps-jamming/). Its cell and radius are on the map; where 2026-12-15 points is left out here until its 7 days have passed. All four windows of 2026-12-10 also suggest a second source near or beyond the region's north-east corner. It is not reported, because it lies outside the region or its position is too uncertain.
+
+**Not shown.** Agreement with a known transmitter position on the same day (none is public). Other reports disagree on whether the Kaliningrad interference comes from land or from ships (Spire argues for the sea: https://spire.com/blog/space-reconnaissance/gnss-interference-report-russia/), and this method cannot settle that: it assumes a fixed ground transmitter, and several close together come out as one point between them.

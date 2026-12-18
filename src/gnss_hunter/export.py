@@ -1,16 +1,20 @@
-"""Export a daily H3 grid for the public map, enforcing the publishing policy.
+"""Export a daily H3 grid, or a day's source estimates, for the public map, enforcing the publishing policy.
 
 Usage: uv run python -m gnss_hunter.export data/grid/baltic/2026-12-15-daily-res6.parquet
+       uv run python -m gnss_hunter.export data/sources/baltic/2026-12-08.json
 
 Writes site/data/<region>/<day>.json ({"cells": {h3_cell: [n_aircraft, n_affected, n_jamming, n_spoofing]}}) and adds the day
 to site/data/index.json. The browser draws the hexagons with h3-js, so only counts are stored.
 Policy (docs/design-log.md): affected-area cells at resolution 6, at least 1 full day after the data day.
 Cells seen by fewer than MIN_AIRCRAFT aircraft are left out: their share means little.
+Source estimates go to <day>-sources.json only as resolution-5 cells (about 250 km²) with a radius rounded
+up to 5 km around the cell's centre, at least 7 full days after the data day. Exact positions never leave data/.
 """
 
 import argparse
 import datetime as dt
 import json
+import math
 from pathlib import Path
 
 import h3
@@ -19,14 +23,49 @@ import pyarrow.parquet as pq
 RES = 6
 DELAY_DAYS = 1
 MIN_AIRCRAFT = 3
+SOURCE_RES = 5
+SOURCE_DELAY_DAYS = 7
+SOURCE_REGIONS = ("baltic",)  # only where MLAT is dense enough to see dropouts (docs/validation.md)
+
+
+def _check_delay(day, days, today):
+    """Refuse a day until `days` full days have passed since it ended (UTC)."""
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    if dt.date.fromisoformat(day) > today - dt.timedelta(days=days + 1):
+        raise ValueError(f"{day} is inside the {days}-day publishing delay")
+
+
+def _write(site_dir, region, name, data):
+    """Write one data file and rebuild index.json from the files present."""
+    root = Path(site_dir) / "data"
+    out = root / region / name
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8", newline="\n")
+    days = [f for f in root.glob("*/*.json") if not f.stem.endswith("-sources")]
+    index = [{"region": f.parent.name, "day": f.stem, "sources": f.with_name(f"{f.stem}-sources.json").exists()}
+             for f in sorted(days, key=lambda f: (f.stem, f.parent.name), reverse=True)]
+    (root / "index.json").write_text(json.dumps(index, indent=1), encoding="utf-8", newline="\n")
+    return out
+
+
+def export_sources(path, site_dir="site", today=None):
+    """Publish a day's sources (sources.py output) coarsened to the policy. Returns the written path."""
+    src = json.loads(Path(path).read_text(encoding="utf-8"))
+    if src["region"] not in SOURCE_REGIONS:
+        raise ValueError(f"source estimates are not validated for {src['region']}")
+    _check_delay(src["day"], SOURCE_DELAY_DAYS, today)
+    out = []
+    for s in src["sources"]:
+        cell = h3.latlng_to_cell(s["lat"], s["lon"], SOURCE_RES)
+        shift = h3.great_circle_distance((s["lat"], s["lon"]), h3.cell_to_latlng(cell), unit="km")
+        out.append({"cell": cell, "radius_km": 5 * math.ceil((s["r95_km"] + shift) / 5), "windows": len(s["windows"])})
+    return _write(site_dir, src["region"], f"{src['day']}-sources.json", {"res": SOURCE_RES, "sources": out})
 
 
 def export(grid_path, site_dir="site", today=None):
     """Write the day's JSON and update the index. Returns the written path."""
     region, day = Path(grid_path).parent.name, Path(grid_path).name[:10]
-    today = today or dt.datetime.now(dt.timezone.utc).date()
-    if dt.date.fromisoformat(day) > today - dt.timedelta(days=DELAY_DAYS):
-        raise ValueError(f"{day} is inside the {DELAY_DAYS}-day publishing delay")
+    _check_delay(day, DELAY_DAYS, today)
     if not Path(grid_path).name.endswith(f"-daily-res{RES}.parquet"):
         raise ValueError(f"{grid_path} is not a daily res-{RES} grid")
     t = pq.read_table(grid_path)
@@ -39,22 +78,15 @@ def export(grid_path, site_dir="site", today=None):
             raise ValueError(f"cell {c} is not resolution {RES}")
         if n >= MIN_AIRCRAFT:
             cells[c] = [n, *counts]
-    out = Path(site_dir) / "data" / region / f"{day}.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"region": region, "day": day, "res": RES, "cells": cells}, separators=(",", ":")), encoding="utf-8", newline="\n")
-    index_path = Path(site_dir) / "data" / "index.json"
-    index = json.loads(index_path.read_text()) if index_path.exists() else []
-    index = sorted({(d["region"], d["day"]) for d in index} | {(region, day)}, key=lambda x: (x[1], x[0]), reverse=True)
-    index_path.write_text(json.dumps([{"region": r, "day": d} for r, d in index], indent=1), encoding="utf-8", newline="\n")
-    return out
+    return _write(site_dir, region, f"{day}.json", {"region": region, "day": day, "res": RES, "cells": cells})
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("grid", type=Path)
+    ap.add_argument("file", type=Path, help="daily grid (.parquet) or source estimates (.json)")
     ap.add_argument("--site", default="site")
     a = ap.parse_args()
-    print(export(a.grid, a.site))
+    print((export_sources if a.file.suffix == ".json" else export)(a.file, a.site))
 
 
 if __name__ == "__main__":

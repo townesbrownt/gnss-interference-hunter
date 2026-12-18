@@ -41,3 +41,10 @@ def test_lone_spoofing_label_becomes_unknown():
     ])
     labels = {r["icao"]: r["label"] for r in corroborate(ev).to_pylist()}
     assert labels["a"] == labels["d"] == "spoofing" and labels["e"] == "unknown"
+
+
+def test_grid_drops_points_of_other_dates():
+    pts = pa.Table.from_pylist([dict(icao="a", ts=t, lat=55.0, lon=20.0, event_no=None) for t in (86399.0, 86400.0)])
+    kept = pa.Table.from_pylist([dict(icao="z", event_no=1, label="jamming")])
+    daily, _ = grid(pts, kept, day="1970-01-01")
+    assert [str(p) for p in daily.column("period").to_pylist()] == ["1970-01-01"]

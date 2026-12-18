@@ -6,7 +6,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from gnss_hunter.export import export
+from gnss_hunter.export import export, export_sources
 
 
 def grid(tmp_path, res=6):
@@ -22,7 +22,8 @@ def test_export_writes_cells_with_enough_aircraft_and_index(tmp_path):
     out = export(f, tmp_path / "site", today=dt.date(2026, 12, 17))
     assert json.loads(out.read_text())["cells"] == {c1: [10, 4, 3, 1]}
     export(f, tmp_path / "site", today=dt.date(2026, 12, 17))  # re-export does not duplicate the index entry
-    assert json.loads((tmp_path / "site/data/index.json").read_text()) == [{"region": "baltic", "day": "2026-12-15"}]
+    assert json.loads((tmp_path / "site/data/index.json").read_text()) == [
+        {"region": "baltic", "day": "2026-12-15", "sources": False}]
 
 
 def test_export_refuses_days_inside_the_delay(tmp_path):
@@ -43,3 +44,25 @@ def test_export_refuses_hourly_grids(tmp_path):
     f.rename(hourly)
     with pytest.raises(ValueError, match="daily"):
         export(hourly, tmp_path / "site", today=dt.date(2026, 12, 17))
+
+
+def test_sources_are_published_coarse_and_late(tmp_path):
+    f, _ = grid(tmp_path)
+    export(f, tmp_path / "site", today=dt.date(2026, 12, 22))
+    src = tmp_path / "s.json"
+    s = {"lat": 55.1234, "lon": 20.5678, "r95_km": 21.3, "windows": [0, 2], "n_aircraft": 40}
+    src.write_text(json.dumps({"region": "baltic", "day": "2026-12-15", "sources": [s], "windows": [[s]]}))
+    with pytest.raises(ValueError, match="7-day"):
+        export_sources(src, tmp_path / "site", today=dt.date(2026, 12, 22))
+    out = export_sources(src, tmp_path / "site", today=dt.date(2026, 12, 23))
+    got = json.loads(out.read_text())["sources"]
+    assert set(got[0]) == {"cell", "radius_km", "windows"}  # nothing more precise than the policy
+    assert h3.get_resolution(got[0]["cell"]) == 5 and got[0]["radius_km"] in (25, 30, 35) and got[0]["windows"] == 2
+    assert json.loads((tmp_path / "site/data/index.json").read_text())[0]["sources"] is True
+
+
+def test_sources_only_for_validated_regions(tmp_path):
+    src = tmp_path / "s.json"
+    src.write_text(json.dumps({"region": "black_sea", "day": "2026-12-01", "sources": []}))
+    with pytest.raises(ValueError, match="not validated"):
+        export_sources(src, tmp_path / "site", today=dt.date(2026, 12, 22))

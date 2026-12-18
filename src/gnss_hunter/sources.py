@@ -1,0 +1,218 @@
+"""Find the likely interference sources behind one region-day: how many, where, and how sure.
+
+localize.py fits one jammer to one cluster of events. A real day has several, switching on and off,
+with overlapping reach. Here each 6-hour window is fitted with a sum of sources:
+
+  P(affected) = 1 - (1 - b) * prod_k (1 - a_k * logistic((R_k(h) - d_k) / s))
+
+with R_k(h) = min(radio horizon, power-limited range), strength a_k, shared edge width s and
+background b. Sources are added one at a time. A new one is kept only if it predicts aircraft that
+were left out of the fit better than before (FOLDS-fold cross-validation over whole aircraft, since
+points of one aircraft are correlated). The same refits give a jackknife position covariance.
+
+A source counts as found only if it passes the gates in `good` and is found again, independently, in
+at least MIN_WINDOWS windows of the day.
+
+Usage: uv run python -m gnss_hunter.sources data/parquet/baltic/2026-12-15.parquet
+Writes data/sources/<region>/<day>.json at full precision, for local study only. That folder is
+git-ignored; `export` applies the publishing policy (resolution 5, 7 days late).
+"""
+
+import argparse
+import datetime as dt
+import json
+from pathlib import Path
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+from scipy.optimize import least_squares
+
+from gnss_hunter.aggregate import corroborate
+from gnss_hunter.detect import detect, mlat_file, points
+from gnss_hunter.ingest import REGIONS, be_gentle
+from gnss_hunter.inject import ground_km, horizon_km
+from gnss_hunter.localize import JAMMER_H_M, KM_PER_DEG, MIN_S_KM, ellipse, prepare
+
+WINDOW_H = 6
+FOLDS = 8
+MAX_SOURCES = 5
+MIN_Z = 3.0  # improvement on held-out aircraft, in standard errors
+MAX_RP_KM = 450.0  # about the radio horizon of a cruising airliner
+GRID_KM = 25.0
+MIN_AIRCRAFT = 20  # affected aircraft this source explains best, per window (a 3-event fit once missed by 110 km)
+MIN_STRENGTH = 0.3  # share of aircraft affected well inside the source's reach
+MAX_R95_KM = 50.0
+MIN_WINDOWS = 2
+LINK_KM = 50.0  # estimates from different windows closer than this are the same source
+R95_SCALE = 1.5  # widens the final radius; learned on synthetic days, scripts/sources_eval.py (docs/validation.md)
+
+
+def _sig(z):
+    return 1 / (1 + np.exp(-np.clip(z, -50, 50)))
+
+
+def _model(p, x, y, hor):
+    """p = [log s, logit b, then x, y, log R, logit a per source]."""
+    q = np.full(len(x), 1 - _sig(p[1]))
+    for sx, sy, lr, la in p[2:].reshape(-1, 4):
+        q *= 1 - _sig(la) * _sig((np.minimum(hor, np.exp(lr)) - np.hypot(x - sx, y - sy)) / np.exp(p[0]))
+    return 1 - q
+
+
+def _fit(p0, x, y, hor, aff):
+    k = (len(p0) - 2) // 4
+    lo = np.array([np.log(MIN_S_KM), -8] + [-np.inf, -np.inf, np.log(20), -3] * k)
+    hi = np.array([np.log(60), 0] + [np.inf, np.inf, np.log(MAX_RP_KM), 6] * k)
+    return least_squares(lambda p: aff - _model(p, x, y, hor), np.clip(p0, lo + 1e-6, hi - 1e-6), bounds=(lo, hi),
+                         x_scale=[1, 1] + [50, 50, 1, 1] * k, max_nfev=60).x
+
+
+def _best_disc(resid, x, y, hor, box):
+    """Starting point for a new source: the disc whose mean residual explains the most error."""
+    best, start = 0.0, None
+    for rp in (60, 120, 200, 300):
+        r2 = np.minimum(hor, rp) ** 2
+        for gx in np.arange(box[0], box[1] + 1, GRID_KM):
+            near = (x - gx) ** 2
+            for gy in np.arange(box[2], box[3] + 1, GRID_KM):
+                m = near + (y - gy) ** 2 < r2
+                n, s = m.sum(), resid[m].sum()
+                if n >= 30 and s > 0 and s * s / n > best:
+                    a = np.clip(s / n, 0.05, 0.95)
+                    best, start = s * s / n, [gx, gy, np.log(rp), np.log(a / (1 - a))]
+    return start
+
+
+def find_sources(d, bbox, seed=0, n_search=8000):
+    """Sources in one window. d: localize.Data. Returns dicts with lat, lon, rp_km, strength, z, r95_km, n_aircraft."""
+    if d.affected.sum() < 5:
+        return []
+    k1 = KM_PER_DEG * d.coslat
+    box = ((bbox[2] - 1 - d.lon0) * k1, (bbox[3] + 1 - d.lon0) * k1,
+           (bbox[0] - 0.5 - d.lat0) * KM_PER_DEG, (bbox[1] + 0.5 - d.lat0) * KM_PER_DEG)
+    rng = np.random.default_rng(seed)
+    hor = horizon_km(JAMMER_H_M, d.alt_m)
+    ids, ac = np.unique(d.aircraft, return_inverse=True)
+    if len(ids) < 2 * FOLDS:
+        return []
+    fold = (rng.permutation(len(ids)) % FOLDS)[ac]
+    sets = [np.nonzero(fold != k)[0] for k in range(FOLDS)] + [np.arange(len(ac))]  # last: every aircraft
+    search = [rng.choice(s, min(len(s), n_search), replace=False) for s in sets]
+    take = lambda s: (d.x[s], d.y[s], hor[s])
+
+    def held_out(fits):
+        err = np.zeros(len(ac))
+        for k in range(FOLDS):
+            t = fold == k
+            err[t] = (d.affected[t] - _model(fits[k], *take(t))) ** 2
+        return np.bincount(ac, err)
+
+    fits = [_fit(np.array([np.log(10), -4.0]), *take(s), d.affected[s]) for s in sets]
+    err, zs = held_out(fits), []
+    for _ in range(MAX_SOURCES):
+        starts = [_best_disc(d.affected[s] - _model(p, *take(s)), *take(s), box) for s, p in zip(search, fits)]
+        if any(s is None for s in starts):
+            break
+        new = [_fit(np.concatenate([p, c]), *take(s), d.affected[s]) for p, c, s in zip(fits, starts, sets)]
+        gain = err - (new_err := held_out(new))
+        z = float(gain.sum() / (np.sqrt(len(gain)) * gain.std() + 1e-9))
+        if z < MIN_Z:
+            break
+        fits, err = new, new_err
+        zs.append(z)
+
+    out = []
+    last = fits[-1][2:].reshape(-1, 4)
+    edge = np.exp(fits[-1][0])
+    pull = np.array([_sig(la) * _sig((np.minimum(hor, np.exp(lr)) - np.hypot(d.x - x, d.y - y)) / edge) for x, y, lr, la in last])
+    for i, (x, y, lr, la) in enumerate(last):
+        # jackknife over aircraft groups; match by distance, as folds may find sources in another order
+        xy = []
+        for p in fits[:-1]:
+            s = p[2:].reshape(-1, 4)[:, :2]
+            xy.append(s[np.argmin(np.hypot(s[:, 0] - x, s[:, 1] - y))])
+        xy = np.array(xy)
+        dev = xy - xy.mean(0)
+        cov = (FOLDS - 1) / FOLDS * dev.T @ dev
+        own = (pull.argmax(0) == i) & (pull[i] > _sig(la) / 2) & (d.affected == 1)
+        lat, lon = d.to_latlon(x, y)
+        out.append(dict(lat=float(lat), lon=float(lon), rp_km=float(np.exp(lr)), strength=float(_sig(la)), z=zs[i],
+                        r95_km=ellipse(cov)[0],
+                        n_aircraft=len(np.unique(ac[own]))))
+    return out
+
+
+def good(s, bbox):
+    """Gates for one window's estimate: enough aircraft, strong enough, a stable position, inside the region."""
+    return (s["n_aircraft"] >= MIN_AIRCRAFT and s["strength"] >= MIN_STRENGTH and s["r95_km"] <= MAX_R95_KM
+            and bbox[0] <= s["lat"] <= bbox[1] and bbox[2] <= s["lon"] <= bbox[3])
+
+
+def link(windows):
+    """Group estimates from different windows into sources seen in at least MIN_WINDOWS of them.
+
+    windows: one list of estimates per window. Position: mean weighted by 1/r95². Radius: the larger of
+    the best single window's r95 and the distance to the furthest member, so disagreement widens it,
+    times R95_SCALE.
+    """
+    left = sorted(((s, w) for w, ss in enumerate(windows) for s in ss), key=lambda t: t[0]["r95_km"])
+    out = []
+    while left:
+        seed = left[0][0]
+        group = {}
+        for s, w in sorted(left, key=lambda t: ground_km(seed["lat"], seed["lon"], t[0]["lat"], t[0]["lon"])):
+            if w not in group and ground_km(seed["lat"], seed["lon"], s["lat"], s["lon"]) <= LINK_KM:
+                group[w] = s
+        left = [t for t in left if not any(t[0] is g for g in group.values())]
+        if len(group) < MIN_WINDOWS:
+            continue
+        g = list(group.values())
+        wt = np.array([1 / max(s["r95_km"], 1.0) ** 2 for s in g])
+        lat, lon = (float(np.average([s[k] for s in g], weights=wt)) for k in ("lat", "lon"))
+        out.append(dict(lat=lat, lon=lon, windows=sorted(group), n_aircraft=max(s["n_aircraft"] for s in g),
+                        r95_km=R95_SCALE * float(max(min(s["r95_km"] for s in g),
+                                                     max(ground_km(lat, lon, s["lat"], s["lon"]) for s in g)))))
+    return out
+
+
+def day_sources(pts, kept, bbox, t0):
+    """(sources, per-window estimates) for the day starting at Unix time t0.
+
+    Only jamming events count as affected. Points of other kept events are left out: spoofed positions
+    are false, and unknown ones are evidence neither way.
+    """
+    other = kept.filter(pc.not_equal(kept.column("label"), "jamming"))
+    skip = set(zip(other.column("icao").to_pylist(), other.column("event_no").to_pylist()))
+    if skip:
+        pts = pts.filter(pa.array([k not in skip for k in zip(pts.column("icao").to_pylist(), pts.column("event_no").to_pylist())]))
+    windows = []
+    for w in range(24 // WINDOW_H):
+        a = t0 + w * WINDOW_H * 3600
+        ts = pts.column("ts").to_numpy()
+        sub = pts.filter((ts >= a) & (ts < a + WINDOW_H * 3600))
+        d = prepare(sub, kept, a, a + WINDOW_H * 3600)
+        windows.append(find_sources(d, bbox) if d is not None else [])
+    return link([[s for s in ss if good(s, bbox)] for ss in windows]), windows
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("parquet", type=Path)
+    a = ap.parse_args()
+    be_gentle()
+    region, day = a.parquet.parent.name, a.parquet.stem
+    mlat = mlat_file(a.parquet)
+    events = corroborate(detect(a.parquet, mlat))
+    t0 = dt.datetime.fromisoformat(day).replace(tzinfo=dt.timezone.utc).timestamp()
+    found, windows = day_sources(points(a.parquet, mlat), events.filter(events.column("kept")), REGIONS[region], t0)
+    out = Path("data/sources") / region / f"{day}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"region": region, "day": day, "sources": found, "windows": windows}, indent=1),
+                   encoding="utf-8", newline="\n")
+    # counts only: workflow logs are public, positions go through export's policy
+    print(json.dumps({"region": region, "day": day, "sources": len(found), "window_estimates": [len(w) for w in windows]}))
+
+
+if __name__ == "__main__":
+    main()
