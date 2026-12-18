@@ -4,188 +4,293 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GNSS Interference Hunter: daily map</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%231d3fbb'/><circle cx='16' cy='16' r='5' fill='white'/></svg>">
+<meta name="description" content="Daily map of where aircraft lose GPS, and where the jammers likely are, from public ADS-B data.">
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="https://unpkg.com/h3-js@4.1.0/dist/h3-js.umd.js"></script>
+<script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <style>
-  html, body { margin: 0; height: 100%; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1b1b1b; }
+  :root { --ink: #14213d; --muted: #55607a; --line: #dfe3ec; --accent: #1d3fbb; }
+  html, body { margin: 0; height: 100%; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); }
   #map { position: absolute; inset: 0; }
-  #panel { position: absolute; top: 12px; left: 12px; width: 320px; max-height: calc(100% - 48px); overflow: auto;
-           background: rgba(255,255,255,.95); border-radius: 8px; padding: 14px 16px; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
-  h1 { font-size: 17px; margin: 0 0 6px; }
-  p { margin: 6px 0; }
-  .small { font-size: 12px; color: #444; }
-  label { font-weight: 600; margin-right: 6px; }
-  select { font: inherit; padding: 2px 4px; }
-  .legend { display: flex; align-items: center; gap: 6px; margin: 10px 0 2px; }
-  .bar { flex: 1; height: 10px; border-radius: 2px;
-         background: linear-gradient(to right, #fff7bc, #fec44f, #fe9929, #d95f0e, #993404); }
-  .ticks { display: flex; justify-content: space-between; font-size: 12px; }
-  .nodata { display: inline-block; width: 12px; height: 10px; background: #bdbdbd; vertical-align: middle; margin-right: 4px; }
-  details { margin-top: 8px; }
+  #panel { position: absolute; top: 12px; left: 12px; width: 320px; max-height: calc(100% - 24px); overflow: auto; box-sizing: border-box;
+           background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 2px 12px rgba(20,33,61,.22); }
+  h1 { font-size: 18px; line-height: 1.2; margin: 0; letter-spacing: -.01em; }
+  h2 { font-size: 14px; margin: 0; }
+  p { margin: 4px 0 0; }
+  section { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+  .small { font-size: 12px; color: var(--muted); }
+  a { color: var(--accent); }
+  button, select { font: inherit; color: inherit; background: #fff; border: 1px solid #b9c1d3; border-radius: 8px; min-height: 36px; cursor: pointer; }
+  button:hover, select:hover { border-color: var(--accent); }
+  button:disabled { opacity: .35; cursor: default; }
+  :focus-visible { outline: 3px solid #8fa6ff; outline-offset: 1px; }
+  select { padding: 0 6px; flex: 1; min-width: 0; }
+  .row { display: flex; gap: 6px; margin-top: 12px; }
+  #pick { flex-wrap: wrap; }
+  #region { flex: 1 0 100%; }
+  .row button { width: 36px; padding: 0; font-size: 18px; line-height: 1; }
+  .seg { display: flex; margin: 8px 0 0; padding: 3px; border: 0; border-radius: 9px; background: #eef1f7; }
+  .seg label { flex: 1; text-align: center; border-radius: 7px; cursor: pointer; line-height: 30px; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label:has(:checked) { background: #fff; font-weight: 600; box-shadow: 0 1px 3px rgba(20,33,61,.25); }
+  .seg label:has(:focus-visible) { outline: 3px solid #8fa6ff; }
+  .head { display: flex; justify-content: space-between; align-items: center; }
+  .switch { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; min-height: 24px; }
+  .switch input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+  .legend { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .bar { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(to right, #fee8b6, #fec44f, #fe9929, #d95f0e, #993404); }
+  #jammers { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+  #jammers button { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; padding: 6px 10px; }
+  .pin { flex: none; box-sizing: border-box; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+         background: var(--accent); color: #fff; font-size: 13px; font-weight: 700; }
+  .marker { min-height: 0; padding: 0; width: 32px; height: 32px; border: 3px solid #fff; box-shadow: 0 1px 6px rgba(0,0,0,.5); font-size: 15px; }
+  .marker:hover { border-color: #fff; background: #122a86; }
+  #latest { margin-top: 8px; width: 100%; color: var(--accent); font-weight: 600; }
   summary { cursor: pointer; font-weight: 600; }
-  @media (max-width: 600px) { #panel { width: auto; right: 12px; max-height: 45%; } }
+  details h2 { font-size: 12px; margin-top: 10px; }
+  .maplibregl-popup-content { border-radius: 8px; padding: 8px 12px; font: 13px/1.4 system-ui, sans-serif; color: var(--ink); }
+  @media (max-width: 700px) {
+    #panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 46%; border-radius: 14px 14px 0 0; padding: 12px 14px; }
+    #tagline { display: none; }
+    h1 { font-size: 15px; }
+    .row { margin-top: 8px; }
+    #region { flex: 1 1 0; }
+    #day { flex: 1.1 1 0; }
+    section { margin-top: 10px; padding-top: 10px; }
+    button, select { min-height: 40px; }
+    .row button { width: 40px; }
+    .marker { min-height: 0; }
+  }
 </style>
 </head>
 <body>
-<div id="map" role="region" aria-label="Map of affected aircraft share per hexagon"></div>
-<div id="panel">
+<div id="map" role="region" aria-label="Map of where aircraft lost GPS, with likely jammers"></div>
+<main id="panel">
   <h1>GNSS Interference Hunter</h1>
-  <p>Share of aircraft whose GPS was disrupted per hexagon of about 36 km², for one UTC day.</p>
-  <p><label for="region">Region</label><select id="region"></select></p>
-  <p><label for="day">Day</label><select id="day"></select></p>
-  <p><label for="kind">Show</label><select id="kind">
-    <option value="a">All disruption</option>
-    <option value="j">Jamming (GPS lost or degraded)</option>
-    <option value="s">Spoofing (confirmed false positions)</option>
-  </select></p>
-  <div class="legend" aria-hidden="true"><span>0%</span><div class="bar"></div><span>100%</span></div>
-  <div class="ticks" aria-hidden="true"><span></span><span>share of aircraft</span><span></span></div>
-  <p class="small"><span class="nodata"></span>Traffic seen, none of the chosen kind. Hexagons with fewer than 3 aircraft are not shown.</p>
-  <p><label><input type="checkbox" id="srcOn" checked> Likely sources</label> <span id="srcNote" class="small"></span></p>
-  <p id="status" class="small" aria-live="polite"></p>
-  <details>
-    <summary>How to read this</summary>
-    <p class="small">An aircraft counts as affected in a hexagon if it reported collapsed GPS integrity there, lost its own GPS position while still being heard, or showed confirmed false positions, as part of an event seen by at least two other aircraft nearby.
-    Spoofing means positions shown false by independent multilateration (MLAT) or a jump away and back while integrity looked fine; events that fit neither label count only under "All disruption".
-    Shares are higher than <a href="https://gpsjam.org/">gpsjam.org</a>'s because aircraft that lose their position entirely are counted; compare rankings, not percentages.
-    Method, validation and limits: <a href="https://github.com/townesbrownt/gnss-interference-hunter/blob/main/docs/validation.md">docs/validation.md</a>.</p>
-  </details>
-  <details>
-    <summary>About likely sources</summary>
-    <p class="small">Blue hexagon: the best estimate of where a ground jammer would have to be to explain which aircraft lost GPS and which did not. Dashed circle: the uncertainty radius, meant to hold the true position about 95% of the time in tests with simulated jammers.
-    Shown only if at least two separate 6-hour periods of the day point to the same place. Several transmitters close together appear as one point between them, and ships or aircraft are not modelled. East of about 30° E few aircraft can be tracked, so sources there are less exact, and about 1 in 15 was false in tests. No source shown does not mean no jammer. Baltic only for now: elsewhere too few aircraft are tracked independently of GPS for the method to be reliable.</p>
-  </details>
-  <details>
-    <summary>Publishing policy</summary>
-    <p class="small">Affected-area maps are published at about 36 km² resolution, at least 1 day after the data day. Estimated locations of interference sources are shown only as hexagons of about 250 km², at least 7 days late.</p>
-  </details>
-  <p class="small">Aircraft data: <a href="https://www.adsb.lol/">adsb.lol</a>, <a href="https://opendatacommons.org/licenses/odbl/1.0/">ODbL 1.0</a>. Basemap: <a href="https://openfreemap.org/">OpenFreeMap</a>, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.
-  Code: <a href="https://github.com/townesbrownt/gnss-interference-hunter">GitHub</a> (MIT).</p>
-</div>
-<script>
-const map = new maplibregl.Map({
-  container: "map",
-  style: "https://tiles.openfreemap.org/styles/positron",
-  center: [21, 56.3], zoom: 4.6,
-});
-map.addControl(new maplibregl.NavigationControl(), "top-right");
-const status = document.getElementById("status");
-const daySel = document.getElementById("day");
-const regionSel = document.getElementById("region");
+  <p id="tagline" class="small">Where aircraft lost GPS, and where the jammers likely are. One map per day, from public aircraft data.</p>
+  <div class="row" id="pick">
+    <select id="region" aria-label="Region"></select>
+    <button id="older" aria-label="Previous day">‹</button>
+    <select id="day" aria-label="Day (UTC)"></select>
+    <button id="newer" aria-label="Next day">›</button>
+  </div>
+
+  <section>
+    <div class="head"><h2>Likely jammers</h2><label class="switch"><input type="checkbox" id="srcOn" checked> Show</label></div>
+    <p id="srcNote" class="small"></p>
+    <ol id="jammers"></ol>
+    <button id="latest" hidden></button>
+  </section>
+
+  <section>
+    <div class="head"><h2>GPS trouble</h2><label class="switch"><input type="checkbox" id="hexOn" checked> Show</label></div>
+    <fieldset class="seg" id="kind" aria-label="Kind of GPS trouble">
+      <label><input type="radio" name="kind" value="a" checked>All</label>
+      <label><input type="radio" name="kind" value="j">Jamming</label>
+      <label><input type="radio" name="kind" value="s">Spoofing</label>
+    </fieldset>
+    <div class="legend"><span>Few</span><div class="bar"></div><span>All aircraft affected</span></div>
+    <p id="status" class="small" aria-live="polite">Loading…</p>
+  </section>
+
+  <section>
+    <details>
+      <summary>About this map</summary>
+      <h2>GPS trouble</h2>
+      <p class="small">Each hexagon covers about 36 km² for one UTC day. Its color is the share of aircraft affected there; faint grey means traffic without trouble. Hexagons with fewer than 3 aircraft are not shown.
+      An aircraft counts as affected if it reported collapsed GPS integrity, lost its own GPS position while still being heard, or showed confirmed false positions, as part of an event seen by at least two other aircraft nearby.
+      Spoofing means positions shown false by independent multilateration (MLAT) or a jump away and back while integrity looked fine; events that fit neither label count only under "All".
+      Shares are higher than <a href="https://gpsjam.org/">gpsjam.org</a>'s because aircraft that lose their position entirely are counted; compare rankings, not percentages.</p>
+      <h2>Likely jammers</h2>
+      <p class="small">A numbered marker shows the best estimate of where a ground jammer would have to be to explain which aircraft lost GPS and which did not. The circle is the uncertainty, meant to hold the true position about 95% of the time in tests with simulated jammers.
+      Shown only if at least two separate 6-hour periods of the day point to the same place. Several transmitters close together appear as one point between them, and ships or aircraft are not modelled. East of about 30° E few aircraft can be tracked, so jammers there are less exact, and about 1 in 15 was false in tests. No marker does not mean no jammer. Baltic only for now: elsewhere too few aircraft are tracked independently of GPS for the method to be reliable.</p>
+      <h2>Publishing policy</h2>
+      <p class="small">GPS trouble is published at about 36 km² resolution, at least 1 day after the data day. Jammer estimates are rounded to hexagons of about 250 km² (the marker sits at the middle of one) and published at least 7 days late.</p>
+      <p class="small"><a href="https://github.com/townesbrownt/gnss-interference-hunter/blob/main/docs/validation.md">Method, tests and limits</a></p>
+    </details>
+    <p class="small">Aircraft data: <a href="https://www.adsb.lol/">adsb.lol</a>, <a href="https://opendatacommons.org/licenses/odbl/1.0/">ODbL 1.0</a>. Basemap: <a href="https://openfreemap.org/">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/">OpenMapTiles</a>, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.
+    Code: <a href="https://github.com/townesbrownt/gnss-interference-hunter">GitHub</a> (MIT).</p>
+  </section>
+</main>
+<link rel="preload" as="fetch" href="https://tiles.openfreemap.org/styles/positron" crossorigin>
+<script type="module">
+const $ = id => document.getElementById(id);
 const REGION = { baltic: "Baltic", black_sea: "Black Sea", east_med: "Eastern Mediterranean", middle_east: "Middle East" };
-const kindSel = document.getElementById("kind");
-const KIND = { a: "affected", j: "jamming", s: "spoofing" };
+const KIND = { a: "GPS trouble", j: "jamming", s: "spoofing" };
+const narrow = matchMedia("(max-width: 700px)").matches;
+const niceDay = d => new Date(d + "T00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+const kind = () => document.querySelector("#kind :checked").value;
 
-function toGeoJSON(cells) {
-  const k = kindSel.value;
-  return { type: "FeatureCollection", features: Object.entries(cells).map(([cell, [n, a, j = 0, s = 0]]) => ({
-    type: "Feature",
-    properties: { n, a, j, s, c: { a, j, s }[k], share: { a, j, s }[k] / n },
-    geometry: { type: "Polygon", coordinates: [h3.cellToBoundary(cell, true)] },
-  })) };
-}
+// Start loading data at once, in parallel with the basemap.
+const worker = new Worker("worker.js"), waiting = new Map();
+worker.onmessage = ({ data: { id, result, error } }) => { const [ok, fail] = waiting.get(id); waiting.delete(id); error ? fail(error) : ok(result); };
+let calls = 0;
+const load = entry => new Promise((ok, fail) => { waiting.set(++calls, [ok, fail]); worker.postMessage({ id: calls, entry }); });
 
-const srcOn = document.getElementById("srcOn"), srcNote = document.getElementById("srcNote");
-function sourcesGeoJSON(list) {
-  const features = [];
-  for (const s of list) {
-    const [lat, lon] = h3.cellToLatLng(s.cell), circle = [];
-    for (let i = 0; i <= 72; i++) {
-      const t = i * Math.PI / 36, dy = s.radius_km * Math.sin(t) / 111.195;
-      circle.push([lon + s.radius_km * Math.cos(t) / (111.195 * Math.cos(lat * Math.PI / 180)), lat + dy]);
-    }
-    features.push({ type: "Feature", properties: { kind: "circle" }, geometry: { type: "LineString", coordinates: circle } });
-    features.push({ type: "Feature", properties: { kind: "cell", radius: s.radius_km, windows: s.windows },
-                    geometry: { type: "Polygon", coordinates: [h3.cellToBoundary(s.cell, true)] } });
-  }
-  return { type: "FeatureCollection", features };
-}
+// One English name per place: easier to read, and phones need not draw a second script for every label.
+const style = await (await fetch("https://tiles.openfreemap.org/styles/positron")).json();
+for (const l of style.layers) if (JSON.stringify(l.layout?.["text-field"] ?? "").includes("name")) l.layout["text-field"] = ["coalesce", ["get", "name_en"], ["get", "name:latin"], ["get", "name"]];
 
-function noSources() {
-  if (current.region !== "baltic") return "(Baltic only for now)";
-  return Date.now() - Date.parse(current.day) < 10 * 864e5 ? "(published at least 7 days after the data day)" : "(not available for this day)";
-}
-
-function drawSources(list) {
-  const data = sourcesGeoJSON(srcOn.checked && list ? list : []);
-  srcNote.textContent = !list ? noSources() : list.length ? `(${list.length} found)` : "(none passed the checks)";
-  if (map.getSource("sources")) { map.getSource("sources").setData(data); return; }
-  map.addSource("sources", { type: "geojson", data });
-  map.addLayer({ id: "src-circle", type: "line", source: "sources", filter: ["==", ["get", "kind"], "circle"],
-                 paint: { "line-color": "#08306b", "line-width": 2, "line-dasharray": [3, 2] } });
-  map.addLayer({ id: "src-cell", type: "fill", source: "sources", filter: ["==", ["get", "kind"], "cell"],
-                 paint: { "fill-color": "#2171b5", "fill-opacity": 0.85, "fill-outline-color": "#08306b" } });
-  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
-  map.on("mousemove", "src-cell", e => {
-    const p = e.features[0].properties;
-    popup.setLngLat(e.lngLat).setHTML(`Likely source within ${p.radius} km<br>seen in ${p.windows} of 4 six-hour periods`).addTo(map);
-  });
-  map.on("mouseleave", "src-cell", () => popup.remove());
-}
-
-let cells = null, current = null, sources = null;
-let request = 0;  // a slow response for an earlier choice must not overwrite a newer one
-async function show(entry) {
-  const mine = ++request;
-  status.textContent = "Loading " + entry.day + "…";
-  const res = await fetch(`data/${entry.region}/${entry.day}.json`);
-  if (!res.ok) { status.textContent = "Could not load " + entry.day + "."; return; }
-  const newRegion = !current || current.region !== entry.region;
-  const json = await res.json();
-  let list = null;
-  try {
-    const src = entry.sources ? await fetch(`data/${entry.region}/${entry.day}-sources.json`) : null;
-    if (src && src.ok) list = (await src.json()).sources;
-  } catch { /* the map still works without the source layer */ }
-  if (mine !== request) return;
-  cells = json.cells; current = entry; sources = list;
-  draw();
-  drawSources(sources);
-  if (newRegion) {
-    const pts = Object.keys(cells).map(c => h3.cellToLatLng(c));
-    if (pts.length) map.fitBounds([[Math.min(...pts.map(p => p[1])), Math.min(...pts.map(p => p[0]))],
-                                   [Math.max(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0]))]], { padding: { top: 30, bottom: 30, right: 30,
-      left: innerWidth > 700 ? document.getElementById("panel").offsetWidth + 30 : 30 } });
-  }
-}
-
-function draw() {
-  const entry = current, data = toGeoJSON(cells);
-  if (map.getSource("cells")) map.getSource("cells").setData(data);
-  else {
-    map.addSource("cells", { type: "geojson", data });
-    map.addLayer({ id: "cells", type: "fill", source: "cells", paint: {
-      "fill-color": ["case", ["==", ["get", "c"], 0], "#bdbdbd",
-        ["interpolate", ["linear"], ["get", "share"], 0, "#fff7bc", 0.25, "#fec44f", 0.5, "#fe9929", 0.75, "#d95f0e", 1, "#993404"]],
-      "fill-opacity": 0.7,
-    } });
-    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
-    map.on("mousemove", "cells", e => {
-      if (map.getLayer("src-cell") && map.queryRenderedFeatures(e.point, { layers: ["src-cell"] }).length) { popup.remove(); return; }
-      const p = e.features[0].properties;
-      popup.setLngLat(e.lngLat).setHTML(`${p.a} of ${p.n} aircraft affected (${Math.round(100 * p.a / p.n)}%)<br>jamming ${p.j}, spoofing ${p.s}`).addTo(map);
-    });
-    map.on("mouseleave", "cells", () => popup.remove());
-  }
-  const hit = data.features.filter(f => f.properties.c > 0).length;
-  status.textContent = `${data.features.length.toLocaleString()} hexagons, ${hit.toLocaleString()} with ${KIND[kindSel.value]} aircraft, ${REGION[entry.region] || entry.region}, ${entry.day} (UTC).`;
-}
-
-map.on("load", async () => {
-  const index = await (await fetch("data/index.json")).json();
-  const regions = new Set(index.map(e => e.region));
-  for (const r of [...Object.keys(REGION), ...regions]) if (regions.delete(r)) regionSel.add(new Option(REGION[r] || r, r));
-  const fillDays = () => {
-    daySel.replaceChildren(...index.filter(e => e.region === regionSel.value).map(e => new Option(e.day, JSON.stringify(e))));
-    show(JSON.parse(daySel.value));
-  };
-  regionSel.onchange = fillDays;
-  daySel.onchange = () => show(JSON.parse(daySel.value));
-  kindSel.onchange = () => cells && draw();
-  srcOn.onchange = () => cells && drawSources(sources);
-  if (index.length) fillDays();
+maplibregl.importScriptInWorkers(new URL("map-worker.js", location).href);
+const map = window.map = new maplibregl.Map({
+  container: "map", style, center: [23, 57.5], zoom: 4.3, minZoom: 2.5, maxZoom: 11,
+  pixelRatio: Math.min(devicePixelRatio, 2),  // phones report 3 or more, which more than doubles the drawing work for no visible gain
+  fadeDuration: 0, renderWorldCopies: false, dragRotate: false, pitchWithRotate: false, attributionControl: false,
 });
+map.touchZoomRotate.disableRotation();
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+const ready = new Promise(r => map.once("style.load", r));
+
+const fill = k => {
+  const share = ["/", ["get", k], ["get", "n"]];
+  return {
+    "fill-color": ["case", ["==", ["get", k], 0], "#8b93a7",
+      ["interpolate", ["linear"], share, 0, "#fee8b6", 0.25, "#fec44f", 0.5, "#fe9929", 0.75, "#d95f0e", 1, "#993404"]],
+    "fill-opacity": ["case", ["==", ["get", k], 0], 0.1, ["interpolate", ["linear"], share, 0, 0.3, 1, 0.65]],
+  };
+};
+const EMPTY = { type: "FeatureCollection", features: [] };
+await ready;
+const labels = map.getStyle().layers.find(l => l.type === "symbol")?.id;  // keep place names above the hexagons
+map.addSource("cells", { type: "geojson", data: EMPTY, maxzoom: 8, buffer: 0 });
+map.addLayer({ id: "cells", type: "fill", source: "cells", paint: { ...fill("a"), "fill-antialias": false } }, labels);
+map.addSource("jammers", { type: "geojson", data: EMPTY, tolerance: 0 });
+map.addLayer({ id: "jam-area", type: "fill", source: "jammers", filter: ["==", ["get", "kind"], "circle"], paint: { "fill-color": "#1d3fbb", "fill-opacity": 0.12 } });
+map.addLayer({ id: "jam-halo", type: "line", source: "jammers", filter: ["==", ["get", "kind"], "circle"], paint: { "line-color": "#fff", "line-width": 6, "line-opacity": 0.9 } });
+map.addLayer({ id: "jam-line", type: "line", source: "jammers", filter: ["==", ["get", "kind"], "circle"], paint: { "line-color": "#1d3fbb", "line-width": 2.5 } });
+map.addLayer({ id: "jam-cell", type: "fill", source: "jammers", filter: ["==", ["get", "kind"], "cell"], paint: { "fill-color": "#1d3fbb", "fill-opacity": 0.6 } });
+
+const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, maxWidth: "260px" });
+let current = null, data = null, markers = [], pinned = false, hover = 0;
+
+// Rough place for a jammer, from the middle of its published hexagon. Cities across the Baltic region.
+const CITY = { "St Petersburg": [59.94, 30.31], Kaliningrad: [54.71, 20.51], Pskov: [57.82, 28.33], Tallinn: [59.44, 24.75], Helsinki: [60.17, 24.94],
+  Riga: [56.95, 24.11], Vilnius: [54.69, 25.28], Minsk: [53.9, 27.56], Warsaw: [52.23, 21.01], Gdansk: [54.35, 18.65], Stockholm: [59.33, 18.07],
+  Visby: [57.64, 18.3], Copenhagen: [55.68, 12.57], Berlin: [52.52, 13.4], Turku: [60.45, 22.27], Petrozavodsk: [61.79, 34.36] };
+function place(s) {
+  const all = Object.entries(CITY).map(([name, [la, lo]]) => {
+    const x = (s.lon - lo) * 111.2 * Math.cos(la * Math.PI / 180), y = (s.lat - la) * 111.2;
+    return { name, km: Math.hypot(x, y), dir: ["E", "NE", "N", "NW", "W", "SW", "S", "SE"][(Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8] };
+  });
+  const c = all.reduce((a, b) => (b.km < a.km ? b : a));
+  return c.km < 15 ? `Near ${c.name}` : `About ${Math.round(c.km / 10) * 10} km ${c.dir} of ${c.name}`;
+}
+
+function jammerText(s, i) {
+  return `<strong>Likely jammer ${i + 1}</strong><br>Probably within ${s.radius} km of this marker.<br>Seen in ${s.windows} of 4 six-hour periods. An estimate, not a confirmed site.`;
+}
+
+function openJammer(i) {
+  const s = data.sources[i], lats = s.circle.map(p => p[1]), lons = s.circle.map(p => p[0]);
+  map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: room(60), maxZoom: 7 });
+  popup.setLngLat([s.lon, s.lat]).setOffset(18).setHTML(jammerText(s, i)).addTo(map);
+  cancelAnimationFrame(hover);  // a hover queued just before the click would close this popup
+  pinned = true;
+}
+
+function drawJammers() {
+  const list = data.sources, on = $("srcOn").checked;
+  markers.forEach(m => m.remove());
+  markers = [];
+  if (pinned) { popup.remove(); pinned = false; }
+  map.getSource("jammers").setData(!list || !on ? EMPTY : { type: "FeatureCollection", features: list.flatMap(s => [
+    { type: "Feature", properties: { kind: "circle" }, geometry: { type: "Polygon", coordinates: [s.circle] } },
+    { type: "Feature", properties: { kind: "cell" }, geometry: { type: "Polygon", coordinates: [s.cell] } }]) });
+  if (list && on) markers = list.map((s, i) => {
+    const el = document.createElement("button");
+    el.className = "pin marker";
+    el.textContent = i + 1;
+    el.setAttribute("aria-label", `Likely jammer ${i + 1}`);
+    el.onclick = e => { e.stopPropagation(); openJammer(i); };
+    return new maplibregl.Marker({ element: el }).setLngLat([s.lon, s.lat]).addTo(map);
+  });
+  $("jammers").replaceChildren(...(list || []).map((s, i) => {
+    const li = document.createElement("li"), b = document.createElement("button");
+    b.innerHTML = `<span class="pin">${i + 1}</span><span>${place(s)}<br><span class="small">give or take ${s.radius} km</span></span>`;
+    b.onclick = () => { if (!$("srcOn").checked) { $("srcOn").checked = true; drawJammers(); } openJammer(i); };
+    li.append(b);
+    return li;
+  }));
+  const recent = Date.now() - Date.parse(current.day) < 10 * 864e5;
+  $("srcNote").textContent = list ? (list.length ? "Select one to zoom in." : "None passed the checks on this day.")
+    : current.region !== "baltic" ? "Baltic only for now; other regions have too little tracking."
+    : recent ? "Held back for at least 7 days for safety." : "Not available for this day.";
+  const last = index.find(e => e.sources && e.region === "baltic");
+  $("latest").hidden = !!list || !last;
+  if (last) $("latest").textContent = `See jammers for ${current.region === "baltic" ? "" : "the Baltic, "}${niceDay(last.day)}`;
+  $("latest").onclick = () => choose(last);
+}
+
+function drawStatus() {
+  const k = kind();
+  $("status").textContent = `${data.hit[k].toLocaleString("en-US")} of ${data.total.toLocaleString("en-US")} hexagons had ${KIND[k]}.`;
+}
+
+function room(extra) {
+  const p = $("panel").getBoundingClientRect();
+  return narrow ? { top: extra, left: extra, right: extra, bottom: p.height + extra } : { top: extra, bottom: extra, right: extra, left: p.right + extra };
+}
+
+async function show(entry) {
+  const newRegion = current?.region !== entry.region;
+  current = entry;
+  $("status").textContent = "Loading…";
+  let next;
+  try { next = await load(entry); } catch { if (current === entry) $("status").textContent = `Could not load ${niceDay(entry.day)}.`; return; }
+  if (current !== entry) return;  // a slow answer for an earlier choice must not overwrite a newer one
+  data = next;
+  popup.remove();
+  map.getSource("cells").setData("cells://" + data.url);
+  drawJammers();
+  drawStatus();
+  if (newRegion && data.bounds) map.fitBounds([data.bounds.slice(0, 2), data.bounds.slice(2)], { padding: room(narrow ? 10 : 30), duration: 0 });
+}
+
+const index = await (await fetch("data/index.json")).json();
+const days = region => index.filter(e => e.region === region);
+function choose(entry) {
+  $("region").value = entry.region;
+  const list = days(entry.region);
+  $("day").replaceChildren(...list.map(e => new Option(niceDay(e.day), e.day, false, e === entry)));
+  const i = list.indexOf(entry);
+  $("older").disabled = i === list.length - 1;
+  $("newer").disabled = i === 0;
+  show(entry);
+}
+const step = by => { const list = days(current.region); choose(list[list.indexOf(current) + by]); };
+const names = new Set(index.map(e => e.region));
+for (const r of [...Object.keys(REGION), ...names]) if (names.delete(r)) $("region").add(new Option(REGION[r] || r, r));
+// keep the day when changing region, if that region has it
+$("region").onchange = () => { const list = days($("region").value); choose(list.find(e => e.day === current.day) || list[0]); };
+$("day").onchange = () => choose(days(current.region).find(e => e.day === $("day").value));
+$("older").onclick = () => step(1);
+$("newer").onclick = () => step(-1);
+$("srcOn").onchange = () => data && drawJammers();
+$("hexOn").onchange = () => map.setLayoutProperty("cells", "visibility", $("hexOn").checked ? "visible" : "none");
+$("kind").onchange = () => {
+  for (const [p, v] of Object.entries(fill(kind()))) map.setPaintProperty("cells", p, v);
+  if (data) drawStatus();
+};
+
+function describe(point, lngLat) {
+  const f = map.queryRenderedFeatures(point, { layers: ["cells"] })[0];
+  map.getCanvas().style.cursor = f ? "pointer" : "";
+  if (!f) { popup.remove(); return; }
+  const p = f.properties;
+  popup.setLngLat(lngLat).setOffset(8).setHTML(`<strong>${p.a} of ${p.n} aircraft affected (${Math.round(100 * p.a / p.n)}%)</strong><br>jamming ${p.j}, spoofing ${p.s}`).addTo(map);
+}
+if (matchMedia("(hover: hover)").matches) {
+  map.on("mousemove", e => {
+    if (pinned || map.isMoving()) return;
+    cancelAnimationFrame(hover);
+    hover = requestAnimationFrame(() => describe(e.point, e.lngLat));
+  });
+  map.on("mouseout", () => { cancelAnimationFrame(hover); if (!pinned) popup.remove(); });
+}
+map.on("click", e => { pinned = false; describe(e.point, e.lngLat); });
+
+if (index.length) choose(days($("region").value)[0]);
 </script>
 </body>
 </html>

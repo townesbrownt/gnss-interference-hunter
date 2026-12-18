@@ -187,3 +187,10 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Trade-off: the new eastern part has no MLAT and little traffic. Tests with jammers planted there show sources are usually real but less exact (docs/validation.md), so the uncertainty radius was widened.
 - Decision: one radius factor for all sources (2.6, was 1.5), taken from the first corner test. Rejected: a special factor for the corner only (the general test was also under-covered once jammers with longer range were planted, and a rule by longitude is hard to defend).
 - 2026-12-15 and 2026-12-16 are re-processed on GitHub's runner with the wider box, so all map days show the same area.
+
+## 2026-12-18: Map page rebuilt for speed and readability
+- Townes found the page laggy on PC and phone, and the jammers hard to see behind the hexagons.
+- Cause, from profiles in Edge with a 4x slower CPU and a phone screen: turning 16,000 H3 cells into polygons and copying them between threads blocked the page for about 0.3 s on every change of day or kind. Full-resolution drawing on 3x screens and hexagon outlines added load while panning.
+- Decision: build polygons in a worker and hand MapLibre a blob address. MapLibre fetches blob addresses on the main thread, so `site/map-worker.js` registers a small protocol inside its workers to avoid that. Changing the kind now only changes the colors.
+- Rejected: pre-made vector tiles (fastest at large scale, but many files per day in git); shipping polygons instead of cell ids (several times larger downloads); merging cells into larger ones when zoomed out (hides the 36 km² resolution the method reports).
+- Jammers: markers sit at the middle of the published res-5 cell, and the "About 40 km N of ..." text is computed in the browser from that same point, so nothing more precise than the policy is shown.

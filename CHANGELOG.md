@@ -2,6 +2,11 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-18: Faster, clearer map page
+- Speed: hexagons are built in a worker (`site/worker.js`) and read inside MapLibre's own worker (`site/map-worker.js`), so switching day or kind no longer freezes the page; drawing is capped at 2x pixel density.
+- Readability: numbered jammer markers and a list to zoom to them, fainter hexagons under the place names, one English label per place, a button to the latest day with jammers, previous and next day buttons, and a bottom sheet on phones.
+- README clip replaced.
+
 ## 2026-12-18: Wider Baltic box
 - Baltic region widened to 52.5-63.0 N, 14.0-34.0 E, which brings a second likely source (near St Petersburg) inside.
 - `scripts/sources_eval.py` can plant jammers in a chosen area and scores sources there on their own; planted ranges go up to 450 km.
