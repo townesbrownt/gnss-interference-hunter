@@ -45,7 +45,7 @@ MIN_STRENGTH = 0.3  # share of aircraft affected well inside the source's reach
 MAX_R95_KM = 50.0
 MIN_WINDOWS = 2
 LINK_KM = 50.0  # estimates from different windows closer than this are the same source
-R95_SCALE = 1.5  # widens the final radius; learned on synthetic days, scripts/sources_eval.py (docs/validation.md)
+R95_SCALE = 2.6  # widens the final radius; learned on synthetic days, scripts/sources_eval.py (docs/validation.md)
 
 
 def _sig(z):

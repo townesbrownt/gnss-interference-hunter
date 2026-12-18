@@ -21,7 +21,6 @@ Each phase is small enough to finish in one session and ends with a check-in wit
 
 ## Open after M5
 - Source locations outside the Baltic (needs a model for aircraft that vanish where there is no MLAT).
-- A wider Baltic box, to bring the likely source near its north-east corner inside.
 - Spoofing cases not yet tested: many aircraft sent to one shared false location, slow drag-off.
 - Thin out old map days in git within about 2 years (about 320 MB a year at four regions).
 

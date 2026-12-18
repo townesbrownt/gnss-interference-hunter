@@ -25,7 +25,7 @@ import pyarrow.parquet as pq
 # (lat_min, lat_max, lon_min, lon_max). Boxes must not overlap. Hotspots from gpsjam.org and
 # public reporting (docs/design-log.md, 2026-12-18).
 REGIONS = {
-    "baltic": (52.5, 60.0, 14.0, 28.0),  # Kaliningrad, the sea, Poland, the Baltic states, S Finland/Sweden
+    "baltic": (52.5, 63.0, 14.0, 34.0),  # Kaliningrad, the sea, Poland, the Baltic states, S Finland/Sweden, St Petersburg
     "black_sea": (40.5, 48.0, 27.0, 42.0),  # Black Sea, Crimea, Romania/Bulgaria coast, N Turkey
     "east_med": (29.0, 37.5, 25.0, 37.0),  # Cyprus, Israel, Lebanon, Syria coast, S Turkey, Egypt NE
     "middle_east": (24.0, 40.0, 37.0, 60.0),  # Iraq, Iran, the Gulf, E Turkey, the Caucasus south

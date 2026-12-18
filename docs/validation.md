@@ -181,3 +181,29 @@ uv run python -m gnss_hunter.sources data/parquet/baltic/2026-12-10.parquet
 **Real data.** 2026-12-10 gives one Baltic source and none in the other regions. It lies in or just off Kaliningrad, where a team from Gdynia Maritime University traced jamming and spoofing to two coastal sites with ground receivers (Defense News, 2025-07-02: https://www.defensenews.com/global/europe/2025/07/02/researchers-home-in-on-origins-of-russias-baltic-gps-jamming/). Its cell and radius are on the map; where 2026-12-15 points is left out here until its 7 days have passed. All four windows of 2026-12-10 also suggest a second source near or beyond the region's north-east corner. It is not reported, because it lies outside the region or its position is too uncertain.
 
 **Not shown.** Agreement with a known transmitter position on the same day (none is public). Other reports disagree on whether the Kaliningrad interference comes from land or from ships (Spire argues for the sea: https://spire.com/blog/space-reconnaissance/gnss-interference-report-russia/), and this method cannot settle that: it assumes a fixed ground transmitter, and several close together come out as one point between them.
+
+## 2026-12-18: Wider Baltic box and a source near its north-east corner
+
+**Commands.**
+```
+uv run python scripts/sources_eval.py 2026-12-10 40 5 baltic                      # general
+uv run python scripts/sources_eval.py 2026-12-10 40 4 baltic 59.3,61,28.5,32      # corner, used to learn the factor
+uv run python scripts/sources_eval.py 2026-12-10 40 6 baltic 59.3,61,28.5,32      # corner, held out
+```
+
+**Why.** With the old box (52.5-60.0 N, 14.0-28.0 E) every window of 2026-12-10 suggested a second source outside the region. The box is now 52.5-63.0 N, 14.0-34.0 E. East of about 30 E there is no MLAT and little traffic, so a jammer there is seen from the west only. The corner test plants an all-day jammer in exactly that area, plus 0-2 random ones. Planted ranges now go up to 450 km (300 before), because some real fits reach 390-450 km. 450 km is also the fit's upper limit (about the radio horizon of a cruising airliner), and two real fits sit at it, so the true reach there is not resolved.
+
+**Result.** Sources reported after two windows agree. "False" = over 50 km from every jammer.
+
+| Test | Trials | Sources | False | Median error | 90th pct | Jammer inside the radius |
+|---|---|---|---|---|---|---|
+| General, seed 5 | 40 | 35 | 0 | 6.9 km | 21.7 km | 0.97 |
+| Corner, seed 4 (sources in the corner) | 40 | 21 | 1 | 18.2 km | 36.7 km | 0.95 |
+| Corner, seed 6 (sources in the corner) | 40 | 24 | 2 | 19.8 km | 29.5 km | 0.96 |
+
+- **A source in the corner can be trusted roughly, not exactly.** Typical error is about 18 km, against about 7 km in the general test, and about 1 in 15 is false. Recall over all findable jammers drops to about 0.6 in the corner tests.
+- **The old radius was too small.** With the factor 1.5, the jammer was inside the radius for 0.86 of sources in the general test, 0.67 and 0.33 in the corner tests. The factor is now 2.6 for every source: what the first corner test (seed 4) needs for 95%, rounded up. The other two rows use other jammers and did not set it, but all three use the same day's traffic (2026-12-10, also the day of the real result), and each row rests on 21-35 sources. Other days are untested at this factor.
+
+**Real data.** 2026-12-10 now gives three sources: one near St Petersburg and two about 115 km apart (cell centres) in and around Kaliningrad. All four windows place a source in the St Petersburg area, but only two agree within 50 km; the other two lie roughly 50 and 100 km away from the published one, so the place is rough. This fits public reporting without confirming it: the Finnish Coast Guard said it believes Russia jams signals to protect its oil ports at the eastern end of the Gulf of Finland (Yle, 2024-10-31: https://yle.fi/a/74-20121555). The article does not name a transmitter site. The fit of the last 6-hour window needs both Kaliningrad sources at once, but their circles overlap, so they could also be one moving or badly resolved source.
+
+**Entries above this one** used the old Baltic box and, for sources, the factor 1.5 and ranges up to 300 km. To re-create them, check out commit c605d04 and ingest the day again. Day files ingested before this change cover the old box only.

@@ -181,3 +181,9 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Privacy of exact positions: they are written only under git-ignored `data/`, the module prints counts only (workflow logs are public), and `export` is the single gate: res-5 cell, radius rounded up to 5 km, refused until 7 full days after the day ended. The 1-day rule for area maps now also counts full days.
 - Workflow: each run also goes back 8 days for the source estimate, which means a second 4.5 GB download on GitHub's runner. Rejected: storing estimates until they are old enough (a public repo or its artifacts would leak them early). The step runs after the daily map is committed, with its own 30-minute limit, so its failure cannot cost the map. A missed day is not retried on its own; run the workflow by hand with that day.
 - Known limits: assumes fixed ground transmitters; close neighbours merge into one point; jammers on for less than two windows are missed on purpose.
+
+## 2026-12-18: Baltic box widened to 52.5-63.0 N, 14.0-34.0 E
+- Why: the source fit kept pointing just outside the old box's north-east corner, and the box cut off the Finnish and Estonian traffic that can locate it. Approved by Townes as the next step.
+- Trade-off: the new eastern part has no MLAT and little traffic. Tests with jammers planted there show sources are usually real but less exact (docs/validation.md), so the uncertainty radius was widened.
+- Decision: one radius factor for all sources (2.6, was 1.5), taken from the first corner test. Rejected: a special factor for the corner only (the general test was also under-covered once jammers with longer range were planted, and a rule by longitude is hard to defend).
+- 2026-12-15 and 2026-12-16 are re-processed on GitHub's runner with the wider box, so all map days show the same area.

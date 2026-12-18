@@ -31,7 +31,7 @@ Integrity columns (`nic` through `flight`) are only filled on points where reads
 From `uv run python scripts/profile_parquet.py data/parquet/baltic/2026-12-15.parquet` (2026-12-16):
 
 - Input: adsb.lol `v2026.12.15-planes-readsb-prod-0`, 3.42 GB in two parts, 64,426 aircraft traces worldwide.
-- Baltic box (lat 52.5-60.0, lon 14.0-28.0): 956 aircraft, 553,729 points, 2026-12-15 00:00 to 23:59 UTC.
+- Baltic box as it was on 2026-12-16 (lat 52.5-60.0, lon 14.0-28.0; now 52.5-63.0, 14.0-34.0): 956 aircraft, 553,729 points, 2026-12-15 00:00 to 23:59 UTC.
 - Output: 12.2 MB Parquet. Conversion took 240 s on Townes's PC.
 - Missing values: `nic` and `rc` null on 75% of points, `nac_p` on 80.5%.
 - Sources: 367,024 `adsb_icao`, 121,126 `mlat`, 65,579 `adsb_icao_nt` points.

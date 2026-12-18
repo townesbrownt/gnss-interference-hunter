@@ -11,9 +11,9 @@ Open pipeline that detects GNSS jamming and spoofing from public ADS-B aircraft 
 1. **Ingest:** streams one day of [adsb.lol](https://www.adsb.lol/) aircraft traces (about 4.4 GB), keeps the points inside four regions, and writes Parquet. A byte-level prefilter skips the 90%+ of traces that never enter a region, so the whole daily run takes about 1.5 minutes on GitHub's runner.
 2. **Detect:** per aircraft, finds collapsed GPS integrity, lost GPS positions while the aircraft is still heard (placed by multilateration instead), position jumps, and reported positions that disagree with independent multilateration (MLAT). Each event is labelled jamming, spoofing or unknown, and kept only if at least 2 other aircraft nearby have events too.
 3. **Map:** counts affected aircraft per H3 hexagon (about 36 km²) and publishes a daily map with separate jamming and spoofing layers.
-4. **Locate (offline so far):** fits a jammer position and range to where aircraft lose GPS, with an uncertainty ellipse calibrated on synthetic jammers.
+4. **Locate (Baltic):** fits one or more jammer positions to where aircraft lose GPS, with an uncertainty radius calibrated on synthetic jammers, and shows them on the map as coarse cells at least 7 days late.
 
-## Results so far (2026-12-15, every figure from a script in `scripts/`, details in [docs/validation.md](docs/validation.md))
+## Results so far (2026-12-15 unless stated, every figure from a script in `scripts/`, details in [docs/validation.md](docs/validation.md))
 
 | Check | Result |
 |---|---|
@@ -22,7 +22,8 @@ Open pipeline that detects GNSS jamming and spoofing from public ADS-B aircraft 
 | Synthetic jammers planted in real traffic (20 trials) | recall 0.970, precision 0.986 |
 | Synthetic spoofers with MLAT (10 trials) | recall 0.949, precision 0.994; 0 false spoofing labels without a spoofer |
 | Jammer position from aircraft (40 synthetic trials) | median error 2.7 km, 90th percentile 6.6 km; 95% ellipse held the truth in 19 of 20 held-out trials |
-| Several jammers on one day, Baltic (80 synthetic days, 0-3 jammers each) | 67 sources reported, none over 50 km from a jammer; 41 of 45 findable jammers found; median error 4.5 km and 3.6 km on the two days used |
+| Several jammers on one day, Baltic (40 synthetic days on 2026-12-10 traffic, 0-3 jammers each) | 35 sources reported, none over 50 km from a jammer; 23 of 26 findable jammers found; median error 6.9 km; jammer inside the stated radius for 34 of 35 |
+| The same near St Petersburg, where aircraft are tracked from one side only (80 synthetic days) | 45 sources reported there, 3 over 50 km from a jammer; median error 18 to 20 km; about 0.6 of all findable jammers found in these runs |
 | Real events kept on the day | 3,115 jamming, 149 unknown, 0 spoofing across the four regions |
 
 What these do not show: synthetic tests reuse the signs the detector looks for, so they test the pipeline, not whether real jamming looks like the model; the gpsjam comparison covers one day; there is almost no MLAT over the Black Sea and Middle East, so spoofing there is seen only as position jumps. The highest-interference hexagons in the Baltic sit along the Kaliningrad border, the area public reporting names as the region's most persistent interference zone ([Defense News, 2025-07-02](https://www.defensenews.com/global/europe/2025/07/02/researchers-home-in-on-origins-of-russias-baltic-gps-jamming/)).

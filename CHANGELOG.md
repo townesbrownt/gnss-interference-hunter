@@ -2,6 +2,11 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-18: Wider Baltic box
+- Baltic region widened to 52.5-63.0 N, 14.0-34.0 E, which brings a second likely source (near St Petersburg) inside.
+- `scripts/sources_eval.py` can plant jammers in a chosen area and scores sources there on their own; planted ranges go up to 450 km.
+- Uncertainty radius of every source widened (factor 1.5 to 2.6) after those tests.
+
 ## 2026-12-18: Likely sources on the map (Baltic)
 - New `gnss_hunter.sources`: finds several jammers per day with a cross-validated multi-source fit, and reports one only if two 6-hour windows agree. `scripts/sources_eval.py` measures it on synthetic days.
 - `export` publishes sources as res-5 cells with a radius rounded up to 5 km, at least 7 full days late, Baltic only; everything else is refused. The 1-day delay for area maps now also counts full days.

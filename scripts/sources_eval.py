@@ -1,6 +1,6 @@
 """How well does sources.py find several jammers at once? Synthetic days with known truth.
 
-Each trial plants 0-3 random jammers (on for 6-24 h, range 100-300 km, soft edge 10-40 km, up to 1 degree
+Each trial plants 0-3 random jammers (on for 6-24 h, range 100-450 km, soft edge 10-40 km, up to 1 degree
 outside the region) in one region's cleaned real traffic, then runs detect, corroborate and day_sources as
 on a real day. Two things make it realistic:
 - an aircraft that loses GPS stays visible only where MLAT really works: injected dropouts are deleted in
@@ -14,6 +14,9 @@ on a real day. Two things make it realistic:
 - scale: factor on the unscaled radius that covers 95% of reported sources in half the trials, tested on the other half
 
 Usage: uv run python scripts/sources_eval.py 2026-12-15 [trials] [seed] [region ...]
+       uv run python scripts/sources_eval.py 2026-12-10 30 4 baltic 59.3,61,28.5,32
+With an area (lat0,lat1,lon0,lon1), every trial gets an all-day jammer inside it plus 0-2 random ones, and the
+sources reported within 1 degree of the area are also scored on their own, against the nearest jammer of any kind: can a source in this corner be trusted?
 """
 
 import datetime as dt
@@ -62,16 +65,19 @@ def faults(t, rng, share=0.05):
 
 
 def trial(args):
-    day, region, k, seed = args
+    day, region, k, seed, area = args
     rng = np.random.default_rng([seed, k])
     la0, la1, lo0, lo1 = REGIONS[region]
     t0 = dt.datetime.fromisoformat(day).replace(tzinfo=dt.timezone.utc).timestamp()
     jammers = []
-    for _ in range(k % 4):
+    if area:
+        jammers.append(Jammer(lat=rng.uniform(*area[:2]), lon=rng.uniform(*area[2:]), height_m=rng.uniform(5, 30),
+                              range_km=rng.uniform(100, 450), edge_km=rng.uniform(10, 40), t_on=t0, t_off=t0 + 86400))
+    for _ in range(k % 3 if area else k % 4):
         span = rng.uniform(6, 24) * 3600
         on = t0 + rng.uniform(0, 86400 - span)
         jammers.append(Jammer(lat=rng.uniform(la0 - 1, la1 + 1), lon=rng.uniform(lo0 - 1, lo1 + 1), height_m=rng.uniform(5, 30),
-                              range_km=rng.uniform(100, 300), t_on=on, t_off=on + span, edge_km=rng.uniform(10, 40)))
+                              range_km=rng.uniform(100, 450), t_on=on, t_off=on + span, edge_km=rng.uniform(10, 40)))
     path = f"data/parquet/{region}/{day}.parquet"
     real = pq.read_table(path)
     base = clean(real)
@@ -115,8 +121,11 @@ def report(name, rows):
 if __name__ == "__main__":
     be_gentle()
     day, n, seed = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 32, int(sys.argv[3]) if len(sys.argv) > 3 else 0
-    regions = sys.argv[4:] or list(REGIONS)
-    jobs = [(day, regions[(k // 4) % len(regions)], k, seed) for k in range(n)]
+    area = next((tuple(map(float, a.split(","))) for a in sys.argv[4:] if "," in a), None)
+    regions = [a for a in sys.argv[4:] if "," not in a] or list(REGIONS)
+    if area and (len(area) != 4 or len(regions) != 1):
+        sys.exit("an area needs lat0,lat1,lon0,lon1 and exactly one region")
+    jobs = [(day, regions[(k // 4) % len(regions)], k, seed, area) for k in range(n)]
     with ProcessPoolExecutor(min(4, default_workers())) as pool:
         res = list(pool.map(trial, jobs))
     final, single, hit, findable, all_j = [], [], 0, 0, 0
@@ -135,6 +144,12 @@ if __name__ == "__main__":
         print(f"trial {k} {region}: {len(truth)} jammers ({sum(f for *_, f in truth)} findable), found {len(found)}: "
               + ", ".join(f"err {d:.0f} km (r95 {r:.0f})" for d, r in e))
     print(f"\n{n} trials, {all_j} jammers, {findable} findable: recall {hit / max(findable, 1):.2f}")
+    if area:
+        near = [(nearest(s, truth), s["r95_km"]) for _, _, truth, found, _ in res for s in found
+                if area[0] - 1 <= s["lat"] <= area[1] + 1 and area[2] - 1 <= s["lon"] <= area[3] + 1]
+        report(f"sources in the area ({n} trials with a jammer there)", near)
+        if near:
+            print("  error / r95, sorted: " + " ".join(f"{d / r:.2f}" for d, r in sorted(near, key=lambda x: x[0] / x[1])))
     report("single windows", [x[1:] for x in single])
     report("sources (2+ windows agree)", [x[1:] for x in final])
     odd = np.array([d / r * sources.R95_SCALE for k, d, r in final if k // (4 * len(regions)) % 2])

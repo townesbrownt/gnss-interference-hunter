@@ -25,7 +25,7 @@ DELAY_DAYS = 1
 MIN_AIRCRAFT = 3
 SOURCE_RES = 5
 SOURCE_DELAY_DAYS = 7
-SOURCE_REGIONS = ("baltic",)  # only where MLAT is dense enough to see dropouts (docs/validation.md)
+SOURCE_REGIONS = ("baltic",)  # the only region that passes realistic tests (docs/validation.md)
 
 
 def _check_delay(day, days, today):
