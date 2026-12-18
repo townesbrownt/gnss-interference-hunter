@@ -123,7 +123,7 @@ def test_prune_keeps_the_newest_days_only(tmp_path):
             (tmp_path / d / f).write_bytes(b"x")
     (tmp_path / "reference").mkdir()
     (tmp_path / "reference" / "gpsjam.csv").write_bytes(b"x")  # not a day file: never touched
-    assert prune(tmp_path, 2) == ["2026-12-13"]
+    assert prune(tmp_path, 1, keep=["2026-12-14"]) == ["2026-12-13"]  # the day just ingested survives
     left = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*.*"))
     assert left == ["grid/baltic/2026-12-15-hourly-res6.parquet", "parquet/baltic-mlatonly/2026-12-15.parquet",
                     "parquet/baltic/2026-12-14.parquet", "parquet/baltic/2026-12-15.parquet", "reference/gpsjam.csv"]

@@ -54,6 +54,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add site/data
           git commit -m "Map data for $DAY" || echo "nothing to commit"
+          git pull --rebase origin main
           git push
 
   deploy:

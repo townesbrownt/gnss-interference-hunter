@@ -2,6 +2,10 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-18: Phase 5b review fixes and full re-run
+- Fresh review of everything since M4: 9 findings, all fixed. Detection: MLAT speed check now one-sided (a spoofer faking a stationary aircraft is no longer hidden), and MLAT-confirmed spoofing must last 60 s. Pipeline: prune keeps the day just ingested, 60 s network timeouts, 1 GB disk margin on CI, bot rebases before pushing, export refuses hourly grids, workers return Arrow tables. Map: stale responses ignored. 47 tests pass.
+- Every number in `docs/validation.md` re-run; old and new side by side there. Real spoofing events: still 0 in all four regions.
+
 ## 2026-12-18: Less local storage
 - Parquet written with zstd level 9: the reference day's four regions shrink from 66 to 56 MB with identical contents.
 - `ingest --keep-days N` (default 7) deletes local day files older than the newest N days after each run. Test added; 44 tests pass.

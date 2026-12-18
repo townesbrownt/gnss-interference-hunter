@@ -60,9 +60,10 @@ SCHEMA = pa.schema(
 )
 
 REPO = "adsblol/globe_history_{year}"
+TIMEOUT_S = 60  # per socket read: a stalled download fails instead of hanging
 
 # Safeguards for runs on Townes's PC (standing rule: protect the machine's health and lifespan).
-MIN_FREE_GB = 10  # refuse to start if the data drive has less free space than this
+MIN_FREE_GB = 1 if os.environ.get("CI") else 10  # spare space to keep; a CI runner has ~14 GB in all
 
 
 def default_workers():
@@ -82,14 +83,15 @@ def be_gentle():
         k32.SetPriorityClass(k32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS)
 
 
-def prune(data, keep_days):
+def prune(data, keep_days, keep=()):
     """Delete local day files (data/{parquet,events,grid}/<region>/<day>...) older than the newest keep_days days.
 
     They are all rebuilt from the public release, so only recent days are worth keeping on disk.
+    Days in keep (the one just ingested) are never deleted.
     """
     files = [f for sub in ("parquet", "events", "grid") for f in Path(data, sub).glob("*/*.parquet")]
     days = sorted({f.name[:10] for f in files}, reverse=True)
-    old = set(days[keep_days:])
+    old = set(days[keep_days:]) - set(keep)
     for f in files:
         if f.name[:10] in old:
             f.unlink()
@@ -121,7 +123,7 @@ class ChainedReader:
                     break
                 src = self._paths.pop(0)
                 # a URL streams straight from the release: no disk copy, and parsing overlaps the download
-                self._f = urllib.request.urlopen(src) if str(src).startswith("http") else open(src, "rb")
+                self._f = urllib.request.urlopen(src, timeout=TIMEOUT_S) if str(src).startswith("http") else open(src, "rb")
             chunk = self._f.read(-1 if n < 0 else n - len(out))
             if not chunk:
                 self._f.close()
@@ -187,7 +189,7 @@ def region_pattern(*bboxes):
 
 
 def parse_blobs(blobs, boxes):
-    """Worker: raw (maybe gzipped) trace files -> {region: [n_aircraft_in_region, rows]}.
+    """Worker: raw (maybe gzipped) trace files -> {region: [n_aircraft_in_region, Arrow table]}.
 
     boxes: tuple of (region, bbox) pairs. Each trace is parsed at most once for all regions.
     """
@@ -203,7 +205,14 @@ def parse_blobs(blobs, boxes):
             r = list(trace_rows(trace, bbox))
             out[name][0] += bool(r)
             out[name][1] += r
+    for v in out.values():  # Arrow is far smaller than Python tuples while the main process collects
+        v[1] = _table(v[1])
     return out
+
+
+def _table(rows):
+    cols = list(zip(*rows)) or [[] for _ in SCHEMA]
+    return pa.table([pa.array(c, type=f.type) for c, f in zip(cols, SCHEMA)], schema=SCHEMA)
 
 
 def iter_blobs(fileobj, batch=256):
@@ -235,9 +244,9 @@ def convert(parts, regions, workers=None):
 
     def collect():
         n, fut = pending.popleft()
-        for name, (h, r) in fut.result().items():
+        for name, (h, t) in fut.result().items():
             hits[name] += h
-            rows[name].extend(r)
+            rows[name].append(t)
         return n
 
     with ProcessPoolExecutor(workers) as pool:
@@ -248,9 +257,8 @@ def convert(parts, regions, workers=None):
         while pending:
             n_traces += collect()
     stats = {"traces": n_traces}
-    for name, r in rows.items():
-        cols = list(zip(*r)) or [[] for _ in SCHEMA]
-        table = pa.table([pa.array(c, type=f.type) for c, f in zip(cols, SCHEMA)], schema=SCHEMA)
+    for name, tables in rows.items():
+        table = pa.concat_tables(tables).combine_chunks() if tables else _table([])
         Path(name).parent.mkdir(parents=True, exist_ok=True)
         pq.write_table(table, name, compression="zstd", compression_level=9)  # 14% smaller than the default 3
         stats[name] = {"aircraft_in_region": hits[name], "points": table.num_rows}
@@ -261,7 +269,7 @@ def assets(day, release="prod-0"):
     """The release's tar parts for day (YYYY-MM-DD), in order, as GitHub API asset dicts."""
     tag = f"v{day.replace('-', '.')}-planes-readsb-{release}"
     api = f"https://api.github.com/repos/{REPO.format(year=day[:4])}/releases/tags/{tag}"
-    with urllib.request.urlopen(api) as r:
+    with urllib.request.urlopen(api, timeout=TIMEOUT_S) as r:
         return sorted(json.load(r)["assets"], key=lambda a: a["name"])
 
 
@@ -312,7 +320,7 @@ def main():
     for out in outs:
         stats[str(out)]["parquet_mb"] = round(out.stat().st_size / 1e6, 1)
     if a.keep_days > 0:
-        stats["pruned_days"] = prune(a.data, a.keep_days)
+        stats["pruned_days"] = prune(a.data, a.keep_days, keep=[a.day])
     print(json.dumps(stats, indent=1))
 
 

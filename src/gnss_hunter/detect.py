@@ -43,8 +43,9 @@ PARAMS = dict(
     MLAT_DT_S=10,  # MLAT fix must be at most this old
     MLAT_WIN=5,
     MLAT_RUN=3,  # sustained: 3 of 5 neighbouring matched points disagree; lone MLAT outliers do not count
-    MLAT_SPEED_TOL=0.5,  # an MLAT fix counts only if the MLAT track's own speed is within 50% of reported gs
-    MLAT_BASE_S=(30, 120),  # ...measured against the MLAT fix 30-120 s earlier (shorter is noise)
+    MLAT_SPEED_TOL=0.5,  # an MLAT fix counts only if the MLAT track moves at least 50% of reported gs
+    MLAT_BASE_S=(30, 120),
+    MIN_SPOOF_S=60,  # MLAT-confirmed false positions must span this long (Tel Aviv MLAT glitches lasted 5-7 s)  # ...measured against the MLAT fix 30-120 s earlier (shorter is noise)
     USE_DROPOUT=True,  # False counts only integrity collapse (for comparison with gpsjam.org)
 )
 
@@ -72,7 +73,9 @@ adsb as (
     window w as (partition by icao order by ts)
 ),
 -- MLAT from a few receivers in a line can stick near one point (2026-12-15, Tel Aviv departures);
--- keep only fixes whose own track moves like an aircraft, so a stuck solution cannot fake a spoof.
+-- drop fixes whose own track is much slower than the reported gs, so a stuck solution cannot fake a spoof.
+-- One-sided on purpose: a spoofer can hold the reported position (and gs) still while MLAT shows the
+-- aircraft flying, and that must still count. Unknown gs keeps the fix.
 mlat_raw as (select icao, ts, lat, lon from ({MLAT_SRC}) where coalesce(flags & 1, 0) = 0),
 mlat as (
     select icao, ts, lat, lon, 2 * 6371 * asin(sqrt(
@@ -92,7 +95,7 @@ matched as (
         select a.icao, a.ts, a.lat, a.lon, m.lat as m_lat, m.lon as m_lon, a.ts - m.ts as age, a.gs, m.mlat_kt
         from (select * from air where source like 'adsb%' and coalesce(flags & 1, 0) = 0) a
         asof join mlat m on a.icao = m.icao and a.ts >= m.ts
-    ) where age <= {MLAT_DT_S} and abs(mlat_kt - gs) <= {MLAT_SPEED_TOL} * gs
+    ) where age <= {MLAT_DT_S} and coalesce(mlat_kt >= (1 - {MLAT_SPEED_TOL}) * gs, true)
 ),
 mismatched as (
     select icao, ts, mlat_km, mlat_km > {MLAT_KM}
@@ -134,7 +137,10 @@ select
     arg_max(lat, ts) as end_lat, arg_max(lon, ts) as end_lon,
     min(alt_baro) as min_alt, max(alt_baro) as max_alt,
     case
-        when count(*) filter (where mismatch and nic_ff >= {GOOD_NIC}) >= {MLAT_RUN} then 'spoofing'
+        -- MLAT-confirmed false positions, sustained: a few seconds of disagreement is usually bad MLAT geometry
+        when count(*) filter (where mismatch and nic_ff >= {GOOD_NIC}) >= {MLAT_RUN}
+            and max(ts) filter (where mismatch and nic_ff >= {GOOD_NIC})
+                - min(ts) filter (where mismatch and nic_ff >= {GOOD_NIC}) >= {MIN_SPOOF_S} then 'spoofing'
         -- jump rule only where MLAT could not check: an MLAT fix agreeing with the position overrules a jump
         when count(*) filter (where degraded or dropout) = 0 and count(*) filter (where jump) >= 2 and count(mlat_km) = 0
              and count(*) filter (where jump) = count(*) filter (where jump and nic_ff >= {GOOD_NIC})

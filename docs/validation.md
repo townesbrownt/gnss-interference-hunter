@@ -99,13 +99,13 @@ Because no second aircraft nearby had spoofing evidence, all five are now labell
 **Not shown.** Spoofers that move positions slowly (drag-off) rather than in one step: the MLAT check would catch these, but the harness only injects fixed offsets. Many aircraft spoofed to one shared false location: not tested, and there was none on this day. Days or regions where MLAT coverage is thinner.
 
 ## 2026-12-18: Four regions, and an MLAT speed check (housekeeping)
-Same day, 2026-12-15, now read for four regions in one pass (`ingest.REGIONS`).
+Same day, 2026-12-15, now read for four regions in one pass (`ingest.REGIONS`). Counts are after the review fixes below.
 
 | Region | Aircraft | Points | Events kept | Jamming | Unknown | Spoofing |
 |---|---|---|---|---|---|---|
-| Baltic | 956 | 553,729 | 855 | 828 | 27 | 0 |
+| Baltic | 956 | 553,729 | 855 | 825 | 30 | 0 |
 | Black Sea | 1,639 | 545,117 | 1,129 | 1,088 | 41 | 0 |
-| Eastern Mediterranean | 1,392 | 530,121 | 295 | 263 | 32 | 0 |
+| Eastern Mediterranean | 1,392 | 530,121 | 296 | 262 | 34 | 0 |
 | Middle East | 1,878 | 1,039,590 | 984 | 940 | 44 | 0 |
 
 MLAT-only positions in the box: Baltic 846 aircraft, Eastern Mediterranean 245, Middle East 51, Black Sea 6. So outside the Baltic the spoofing check rarely has MLAT to compare against, and most false positions there can only show up as jumps.
@@ -127,3 +127,27 @@ The Baltic row is unchanged from M2. In the new regions, 65 of gpsjam's 80 hexes
 
 **Synthetic spoofers after the fix** (`scripts/spoofing_eval.py data/parquet/baltic/2026-12-15.parquet`, same 10 trials): recall 0.965, precision 0.990 (492 truth, 480 detected), down from 0.972 and 0.998. With no spoofer, 0 aircraft are labelled spoofing. On the real Baltic day the evaluation's event counts are 869 jamming and 29 unknown (before corroboration).
 
+## 2026-12-18: Review fixes and a full re-run (phase 5b)
+A fresh review of everything since M4 found that the MLAT speed check above was two-sided against the reported ground speed. A spoofer that holds the reported position still also reports a low speed, so the check threw away exactly the MLAT fixes that expose it. It is now one-sided: an MLAT fix is dropped only if its track is slower than half the reported speed (unknown speed keeps the fix). Test: `test_static_spoof_with_fake_low_speed_is_still_spoofing`.
+
+That brought back two short Tel Aviv events (WMT5600, 5 s; BBG442, 7 s) where MLAT jumped around rather than stuck. MLAT-confirmed spoofing now also needs the false positions to span at least 60 s (`MIN_SPOOF_S`); both are unknown. Test: `test_brief_mlat_disagreement_is_not_spoofing`.
+
+**Every number re-run** on 2026-12-18 with the commands above, after these fixes:
+
+| Check | Before (where first recorded) | Now |
+|---|---|---|
+| gpsjam, Baltic, detector definition: r / rho / hexes over 10% | 0.753 / 0.673 / 252, 59, 59 | same |
+| gpsjam, Baltic, integrity only: r | 0.494 | 0.495 |
+| Artifact filter, Baltic | drops 43 of 897; keeps 854 from 376 aircraft | drops 43 of 898; keeps 855 from 377 aircraft (M4 de-duplication added an event) |
+| Synthetic jammers (20 trials): recall / precision | 0.970 / 0.981 | 0.970 / 0.986 (2,167 truth, 2,131 detected) |
+| Localization (40 trials), NLS: median / 90th pct error | 2.7 / 6.5 km | 2.7 / 6.6 km |
+| Localization, NLS bootstrap x1.69 on held-out trials: 50% / 95% ellipse | 0.65 / 0.90 | 0.65 / 0.95 (20 trials) |
+| Localization, horizon fit: median error; scaled ellipse 50% / 95% | 12.4 km; x1.96: 0.37 / 0.84 | 12.3 km; x2.04: 0.37 / 0.84 (19 trials) |
+| Synthetic spoofers (10 trials): recall / precision | 0.972 / 0.998 (M4) | 0.949 / 0.994 (492 truth, 470 detected) |
+| Synthetic spoofers, no spoofer | 0 labelled spoofing | 0 |
+| Real Baltic events (before corroboration) | 863 jamming, 36 unknown (M4) | 866 jamming, 32 unknown |
+| Real spoofing events, all four regions | 0 | 0 |
+
+Spoofing recall fell because synthetic victims that cross the spoofer's reach for under 60 s are now unknown. That is the intended trade: on this day every short MLAT disagreement checked by hand was bad MLAT.
+
+**Coverage limit found in the re-run.** In the Black Sea and Middle East the two gpsjam definitions give the same numbers, because adsb.lol has almost no MLAT there (6 and 51 aircraft). So jamming there is seen only through reported integrity, and spoofing only through jumps.

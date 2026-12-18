@@ -35,3 +35,11 @@ def test_export_refuses_finer_cells_than_the_policy(tmp_path):
     f, _ = grid(tmp_path, res=8)
     with pytest.raises(ValueError, match="resolution"):
         export(f, tmp_path / "site", today=dt.date(2026, 12, 17))
+
+
+def test_export_refuses_hourly_grids(tmp_path):
+    f, _ = grid(tmp_path)
+    hourly = f.with_name("2026-12-15-hourly-res6.parquet")
+    f.rename(hourly)
+    with pytest.raises(ValueError, match="daily"):
+        export(hourly, tmp_path / "site", today=dt.date(2026, 12, 17))

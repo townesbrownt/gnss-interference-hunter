@@ -81,12 +81,16 @@ function toGeoJSON(cells) {
 }
 
 let cells = null, current = null;
+let request = 0;  // a slow response for an earlier choice must not overwrite a newer one
 async function show(entry) {
+  const mine = ++request;
   status.textContent = "Loading " + entry.day + "…";
   const res = await fetch(`data/${entry.region}/${entry.day}.json`);
   if (!res.ok) { status.textContent = "Could not load " + entry.day + "."; return; }
   const newRegion = !current || current.region !== entry.region;
-  cells = (await res.json()).cells; current = entry;
+  const json = await res.json();
+  if (mine !== request) return;
+  cells = json.cells; current = entry;
   draw();
   if (newRegion) {
     const pts = Object.keys(cells).map(c => h3.cellToLatLng(c));

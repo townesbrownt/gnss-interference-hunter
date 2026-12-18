@@ -27,7 +27,11 @@ def export(grid_path, site_dir="site", today=None):
     today = today or dt.datetime.now(dt.timezone.utc).date()
     if dt.date.fromisoformat(day) > today - dt.timedelta(days=DELAY_DAYS):
         raise ValueError(f"{day} is inside the {DELAY_DAYS}-day publishing delay")
+    if not Path(grid_path).name.endswith(f"-daily-res{RES}.parquet"):
+        raise ValueError(f"{grid_path} is not a daily res-{RES} grid")
     t = pq.read_table(grid_path)
+    if "period" in t.column_names and {str(p) for p in t.column("period").to_pylist()} - {day}:
+        raise ValueError(f"{grid_path} holds periods other than {day}")
     cells = {}
     keys = ("cell", "n_aircraft", "n_affected", "n_jamming", "n_spoofing")
     for c, n, *counts in zip(*(t.column(k).to_pylist() for k in keys)):

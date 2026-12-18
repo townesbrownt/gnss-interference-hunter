@@ -150,7 +150,7 @@ One entry per decision: date, decision, why, alternatives rejected.
 
 ## 2026-12-18: MLAT must move like an aircraft
 - Problem: near Tel Aviv, MLAT positions stayed near one inland point while aircraft climbed out over the sea, which made 5 false spoofing labels (docs/validation.md).
-- Decision: an MLAT fix counts only if the MLAT track's speed over 30-120 s is within 50% of the reported ground speed.
+- Decision: an MLAT fix counts only if the MLAT track's speed over 30-120 s is within 50% of the reported ground speed. (Revised the same day after review: one-sided, see below.)
 - Rejected: requiring the ADS-B track to be implausible too (a careful spoofer produces a smooth false track, which is the case MLAT is for); excluding airports (spoofing near airports matters).
 - Cost: synthetic recall 0.972 to 0.965, precision 0.998 to 0.990.
 
@@ -164,3 +164,8 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Done: Parquet written with zstd level 9 (66 to 56 MB for the reference day, same contents); `ingest` keeps only the newest 7 days of local day files (`--keep-days`).
 - Rejected: dropping unused columns (rssi, sil, nac_v and others; another 9%, but loses data a later check may want); a project `uv.toml` cache next to the repo so the `.venv` is hard-linked instead of copied (uv resolves the path from the current folder, so running from a subfolder made a second 290 MB cache).
 - Open: moving uv's cache to B: for all projects (`UV_CACHE_DIR`, a user setting) and clearing the other project's CUDA libraries are Townes's call.
+
+## 2026-12-18: Review fixes (phase 5b)
+- MLAT speed check made one-sided (drop MLAT only when slower than half the reported speed): the reported speed comes from the receiver being spoofed, so a two-sided check discarded MLAT exactly when a spoofer faked a stationary aircraft.
+- MLAT-confirmed spoofing needs at least 60 s of false positions. Rejected: an absolute MLAT speed cap (would also need tuning, and the duration rule removed every bad-MLAT case seen).
+- `prune` never deletes the day just ingested; downloads time out after 60 s without data; the free-space margin is 1 GB on CI (a runner has about 14 GB); the bot pulls before pushing; `export` refuses hourly grids; parsing workers return Arrow tables (smaller than Python rows held until the end); the map ignores out-of-date responses.

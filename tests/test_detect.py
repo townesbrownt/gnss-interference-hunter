@@ -137,3 +137,23 @@ def test_stuck_mlat_does_not_make_a_spoof(tmp_path):
     pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
     assert [e["label"] for e in detect(f, m, MLAT_SPEED_TOL=99).to_pylist()] == ["spoofing"]  # without the check
     assert all(e["label"] != "spoofing" for e in detect(f, m).to_pylist())
+
+
+def test_static_spoof_with_fake_low_speed_is_still_spoofing(tmp_path):
+    # spoofer holds the reported position still (gs ~10 kt, good integrity); MLAT shows the aircraft flying
+    rows = [point("ssssss", i * 10, 56.5, 20.0, nic=8, gs=10.0) for i in range(60)]
+    m = tmp_path / "mlat.parquet"
+    pq.write_table(pa.Table.from_pylist([dict(icao="ssssss", ts=i * 10 - 1, lat=55.0, lon=20.0 + 0.0363 * i, flags=0)
+                                         for i in range(60)]), m)
+    f = tmp_path / "t.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
+    assert [e["label"] for e in detect(f, m).to_pylist()] == ["spoofing"]
+
+
+def test_brief_mlat_disagreement_is_not_spoofing(tmp_path):
+    rows = spoofed("bbbbbb", 20, 23)  # 3 false positions, 20 s apart end to end
+    f = tmp_path / "t.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
+    m = mlat_truth(rows, tmp_path)
+    assert [e["label"] for e in detect(f, m, MIN_SPOOF_S=0).to_pylist()] == ["spoofing"]
+    assert [e["label"] for e in detect(f, m).to_pylist()] == ["unknown"]
