@@ -9,7 +9,7 @@ import duckdb
 import pytest
 
 from gnss_hunter import ingest
-from gnss_hunter.ingest import REGIONS, check_disk, convert, default_workers, region_pattern, trace_rows
+from gnss_hunter.ingest import REGIONS, check_disk, convert, default_workers, prune, region_pattern, trace_rows
 
 BALTIC = REGIONS["baltic"]
 
@@ -111,3 +111,19 @@ def test_pc_safeguards(tmp_path, monkeypatch):
     monkeypatch.setattr(ingest, "MIN_FREE_GB", 10**9)
     with pytest.raises(SystemExit, match="GB free"):
         check_disk(tmp_path)
+
+
+def test_prune_keeps_the_newest_days_only(tmp_path):
+    names = {"parquet/baltic": ["2026-12-13.parquet", "2026-12-14.parquet", "2026-12-15.parquet"],
+             "parquet/baltic-mlatonly": ["2026-12-13.parquet", "2026-12-15.parquet"],
+             "grid/baltic": ["2026-12-13-daily-res6.parquet", "2026-12-15-hourly-res6.parquet"]}
+    for d, fs in names.items():
+        (tmp_path / d).mkdir(parents=True)
+        for f in fs:
+            (tmp_path / d / f).write_bytes(b"x")
+    (tmp_path / "reference").mkdir()
+    (tmp_path / "reference" / "gpsjam.csv").write_bytes(b"x")  # not a day file: never touched
+    assert prune(tmp_path, 2) == ["2026-12-13"]
+    left = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*.*"))
+    assert left == ["grid/baltic/2026-12-15-hourly-res6.parquet", "parquet/baltic-mlatonly/2026-12-15.parquet",
+                    "parquet/baltic/2026-12-14.parquet", "parquet/baltic/2026-12-15.parquet", "reference/gpsjam.csv"]

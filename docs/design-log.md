@@ -158,3 +158,9 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Rule from Townes: anything that runs on their PC needs health and longevity precautions.
 - `ingest` (the only heavy step) now: uses half the cores off CI (all on GitHub's runner, detected by `CI`), with `--workers` to change it; runs at below-normal priority, which the parsing processes inherit; refuses to start if the data drive would drop under 10 GB free; and by default streams the release, so no 4.4 GB/day is written to disk (less SSD wear). Memory stays bounded: at most 2 batches per worker in flight.
 - Not done: reading CPU temperature (Windows gives no portable way without extra software). Lower priority and half the cores keep sustained load down instead.
+
+## 2026-12-18: Less local storage
+- Townes asked for less storage on their PC. Measured: project folder 360 MB (290 MB `.venv`, 66 MB Parquet for one day and four regions, 1.5 MB events and grids), plus about 300 MB of this project's packages in uv's shared cache on C:. The shared cache is 2 GB, mostly CUDA libraries from another project. The daily pipeline runs on GitHub, so nothing grows on the PC unless Townes runs days by hand.
+- Done: Parquet written with zstd level 9 (66 to 56 MB for the reference day, same contents); `ingest` keeps only the newest 7 days of local day files (`--keep-days`).
+- Rejected: dropping unused columns (rssi, sil, nac_v and others; another 9%, but loses data a later check may want); a project `uv.toml` cache next to the repo so the `.venv` is hard-linked instead of copied (uv resolves the path from the current folder, so running from a subfolder made a second 290 MB cache).
+- Open: moving uv's cache to B: for all projects (`UV_CACHE_DIR`, a user setting) and clearing the other project's CUDA libraries are Townes's call.

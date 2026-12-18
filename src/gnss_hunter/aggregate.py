@@ -96,9 +96,9 @@ def main():
     out = Path("data/grid") / region
     out.mkdir(parents=True, exist_ok=True)
     (Path("data/events") / region).mkdir(parents=True, exist_ok=True)
-    pq.write_table(events, Path("data/events") / region / f"{day}.parquet")
-    pq.write_table(daily, out / f"{day}-daily-res{RES}.parquet")
-    pq.write_table(hourly, out / f"{day}-hourly-res{RES}.parquet")
+    pq.write_table(events, Path("data/events") / region / f"{day}.parquet", compression="zstd")
+    pq.write_table(daily, out / f"{day}-daily-res{RES}.parquet", compression="zstd")
+    pq.write_table(hourly, out / f"{day}-hourly-res{RES}.parquet", compression="zstd")
     print(json.dumps({"events": events.num_rows, "kept": kept.num_rows, "cells": daily.num_rows,
                       "cells_with_affected": sum(n > 0 for n in daily.column("n_affected").to_pylist())}))
 
