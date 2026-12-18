@@ -1,8 +1,30 @@
 # GNSS Interference Hunter
 
-Open pipeline that detects GNSS jamming and spoofing from public ADS-B aircraft data, estimates where interference sources are with honest uncertainty, and publishes a regularly updated map. Work in progress: see `docs/plan.md` and `CHANGELOG.md`.
+Open pipeline that detects GNSS jamming and spoofing from public ADS-B aircraft data, estimates where interference sources are with honest uncertainty, and publishes a daily map. Plan and status: `docs/plan.md`; changes: `CHANGELOG.md`; decisions and reasons: `docs/design-log.md`.
 
 **Map:** https://townesbrownt.github.io/gnss-interference-hunter/ (Baltic, Black Sea, Eastern Mediterranean, Middle East; updated daily, at least 1 day late).
+
+![The map: share of aircraft with GPS disruption per hexagon](docs/demo.gif)
+
+## What it does
+
+1. **Ingest:** streams one day of [adsb.lol](https://www.adsb.lol/) aircraft traces (about 4.4 GB), keeps the points inside four regions, and writes Parquet. A byte-level prefilter skips the 90%+ of traces that never enter a region, so the whole daily run takes about 1.5 minutes on GitHub's runner.
+2. **Detect:** per aircraft, finds collapsed GPS integrity, lost GPS positions while the aircraft is still heard (placed by multilateration instead), position jumps, and reported positions that disagree with independent multilateration (MLAT). Each event is labelled jamming, spoofing or unknown, and kept only if at least 2 other aircraft nearby have events too.
+3. **Map:** counts affected aircraft per H3 hexagon (about 36 km²) and publishes a daily map with separate jamming and spoofing layers.
+4. **Locate (offline so far):** fits a jammer position and range to where aircraft lose GPS, with an uncertainty ellipse calibrated on synthetic jammers.
+
+## Results so far (2026-12-15, every figure from a script in `scripts/`, details in [docs/validation.md](docs/validation.md))
+
+| Check | Result |
+|---|---|
+| Agreement with [gpsjam.org](https://gpsjam.org/) per res-4 hexagon (rank correlation) | Baltic 0.67, Black Sea 0.66, Eastern Mediterranean 0.69, Middle East 0.64 |
+| gpsjam's hexagons over 10% affected that we also put over 10% | Baltic 59 of 59; other three regions 65 of 80 |
+| Synthetic jammers planted in real traffic (20 trials) | recall 0.970, precision 0.986 |
+| Synthetic spoofers with MLAT (10 trials) | recall 0.949, precision 0.994; 0 false spoofing labels without a spoofer |
+| Jammer position from aircraft (40 synthetic trials) | median error 2.7 km, 90th percentile 6.6 km; 95% ellipse held the truth in 19 of 20 held-out trials |
+| Real events kept on the day | 3,115 jamming, 149 unknown, 0 spoofing across the four regions |
+
+What these do not show: synthetic tests reuse the signs the detector looks for, so they test the pipeline, not whether real jamming looks like the model; the gpsjam comparison covers one day; there is almost no MLAT over the Black Sea and Middle East, so spoofing there is seen only as position jumps. The highest-interference hexagons in the Baltic sit along the Kaliningrad border, the area public reporting names as the region's most persistent interference zone ([Defense News, 2025-07-02](https://www.defensenews.com/global/europe/2025/07/02/researchers-home-in-on-origins-of-russias-baltic-gps-jamming/)).
 
 ## Setup
 
@@ -21,6 +43,8 @@ uv run python -m gnss_hunter.export data/grid/baltic/2026-12-15-daily-res6.parqu
 ```
 
 The `site` workflow in `.github/workflows/site.yml` runs these daily for the day before yesterday and deploys `site/` to GitHub Pages.
+
+On a personal machine `ingest` uses half the CPU cores at below-normal priority, stops if the data drive would fall under 10 GB free, saves nothing of the raw release, and keeps only the newest 7 days of local files (`--keep-days`).
 
 ## Data
 
