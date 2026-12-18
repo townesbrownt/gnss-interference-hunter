@@ -269,7 +269,10 @@ def assets(day, release="prod-0"):
     """The release's tar parts for day (YYYY-MM-DD), in order, as GitHub API asset dicts."""
     tag = f"v{day.replace('-', '.')}-planes-readsb-{release}"
     api = f"https://api.github.com/repos/{REPO.format(year=day[:4])}/releases/tags/{tag}"
-    with urllib.request.urlopen(api, timeout=TIMEOUT_S) as r:
+    req = urllib.request.Request(api)
+    if os.environ.get("GITHUB_TOKEN"):  # anonymous calls are limited per IP address, which GitHub's runners share
+        req.add_unredirected_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
+    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
         return sorted(json.load(r)["assets"], key=lambda a: a["name"])
 
 
