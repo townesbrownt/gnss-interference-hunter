@@ -1,6 +1,6 @@
 """Download one adsb.lol day and convert one region's trace points to Parquet.
 
-Usage: uv run python -m gnss_hunter.ingest 2026-12-15 --region baltic [--keep-raw]
+Usage: uv run python -m gnss_hunter.ingest 2026-12-15 [--region baltic black_sea ...] [--keep-raw]
 """
 
 import argparse
@@ -20,9 +20,14 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-# (lat_min, lat_max, lon_min, lon_max). Baltic box covers Kaliningrad plus the
-# surrounding sea, Poland, Lithuania, Latvia and southern Finland/Sweden.
-REGIONS = {"baltic": (52.5, 60.0, 14.0, 28.0)}
+# (lat_min, lat_max, lon_min, lon_max). Boxes must not overlap. Hotspots from gpsjam.org and
+# public reporting (docs/design-log.md, 2026-12-18).
+REGIONS = {
+    "baltic": (52.5, 60.0, 14.0, 28.0),  # Kaliningrad, the sea, Poland, the Baltic states, S Finland/Sweden
+    "black_sea": (40.5, 48.0, 27.0, 42.0),  # Black Sea, Crimea, Romania/Bulgaria coast, N Turkey
+    "east_med": (29.0, 37.5, 25.0, 37.0),  # Cyprus, Israel, Lebanon, Syria coast, S Turkey, Egypt NE
+    "middle_east": (24.0, 40.0, 37.0, 60.0),  # Iraq, Iran, the Gulf, E Turkey, the Caucasus south
+}
 
 # Integrity and accuracy keys copied from the per-point aircraft object (index 8).
 AC_KEYS = ["nic", "rc", "nac_p", "nac_v", "sil", "nic_baro", "rssi", "flight"]
@@ -121,33 +126,38 @@ def trace_rows(trace, bbox):
 
 
 @functools.cache
-def region_pattern(bbox):
-    """Bytes regex matching a trace point `[t,lat,lon,` whose lat/lon integer parts fall in bbox.
+def region_pattern(*bboxes):
+    """Bytes regex matching a trace point `[t,lat,lon,` whose lat/lon integer parts fall in any bbox.
 
-    A cheap superset test on the raw JSON: a trace with no match has no point in bbox, so it is
-    skipped without json.loads (most of the ingest time). Matches outside bbox are dropped later.
+    A cheap superset test on the raw JSON: a trace with no match has no point in any bbox, so it is
+    skipped without json.loads (most of the ingest time). Matches outside the boxes are dropped later.
     """
     def ints(a, b):  # every integer-part string of a number in [a, b]
         out = {str(i) for i in range(math.floor(a), math.ceil(b) + 1)}
         return "|".join(out | ({"-0"} if a < 0 else set()))
-    lat0, lat1, lon0, lon1 = bbox
     num = r"(?:\.\d*)?,\s*"
-    return re.compile(rf"\[\s*-?[\d.]+,\s*(?:{ints(lat0, lat1)}){num}(?:{ints(lon0, lon1)}){num}".encode())
+    pairs = "|".join(f"(?:{ints(b[0], b[1])}){num}(?:{ints(b[2], b[3])})" for b in bboxes)
+    return re.compile(rf"\[\s*-?[\d.]+,\s*(?:{pairs}){num}".encode())
 
 
-def parse_blobs(blobs, bbox):
-    """Worker: raw (maybe gzipped) trace files -> (n_traces, n_aircraft_in_region, rows)."""
-    pat = region_pattern(bbox)
-    rows, hits = [], 0
+def parse_blobs(blobs, boxes):
+    """Worker: raw (maybe gzipped) trace files -> {region: [n_aircraft_in_region, rows]}.
+
+    boxes: tuple of (region, bbox) pairs. Each trace is parsed at most once for all regions.
+    """
+    pat = region_pattern(*(b for _, b in boxes))
+    out = {name: [0, []] for name, _ in boxes}
     for data in blobs:
         if data[:2] == b"\x1f\x8b":
             data = gzip.decompress(data)
         if not pat.search(data):
             continue
-        r = list(trace_rows(json.loads(data), bbox))
-        rows += r
-        hits += bool(r)
-    return len(blobs), hits, rows
+        trace = json.loads(data)
+        for name, bbox in boxes:
+            r = list(trace_rows(trace, bbox))
+            out[name][0] += bool(r)
+            out[name][1] += r
+    return out
 
 
 def iter_blobs(fileobj, batch=256):
@@ -164,34 +174,41 @@ def iter_blobs(fileobj, batch=256):
         yield out
 
 
-def convert(parts, bbox, out_path, workers=None):
-    """Stream the tar parts (paths or URLs) and write the region's points to one Parquet file.
+def convert(parts, regions, workers=None):
+    """Stream the tar parts (paths or URLs) once and write each region's points to its Parquet file.
 
-    The tar is read in this process; decompressing and parsing run in a process pool.
-    Returns stats.
+    regions: {out_path: bbox}. The tar is read in this process; decompressing and parsing run in a
+    process pool. Returns {"traces": n, str(out_path): {"aircraft_in_region": n, "points": n}}.
     """
     workers = workers or os.cpu_count() or 1
-    rows, n_traces, n_hit = [], 0, 0
+    boxes = tuple((str(p), b) for p, b in regions.items())
+    rows = {name: [] for name, _ in boxes}
+    hits = dict.fromkeys(rows, 0)
+    n_traces = 0
     pending = deque()
 
     def collect():
-        nonlocal n_traces, n_hit
-        t, h, r = pending.popleft().result()
-        n_traces, n_hit = n_traces + t, n_hit + h
-        rows.extend(r)
+        n, fut = pending.popleft()
+        for name, (h, r) in fut.result().items():
+            hits[name] += h
+            rows[name].extend(r)
+        return n
 
     with ProcessPoolExecutor(workers) as pool:
         for blobs in iter_blobs(ChainedReader(parts)):
             if len(pending) >= 2 * workers:  # bounded: never hold more than a few batches in memory
-                collect()
-            pending.append(pool.submit(parse_blobs, blobs, bbox))
+                n_traces += collect()
+            pending.append((len(blobs), pool.submit(parse_blobs, blobs, boxes)))
         while pending:
-            collect()
-    cols = list(zip(*rows)) or [[] for _ in SCHEMA]
-    table = pa.table([pa.array(c, type=f.type) for c, f in zip(cols, SCHEMA)], schema=SCHEMA)
-    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, out_path, compression="zstd")
-    return {"traces": n_traces, "aircraft_in_region": n_hit, "points": table.num_rows}
+            n_traces += collect()
+    stats = {"traces": n_traces}
+    for name, r in rows.items():
+        cols = list(zip(*r)) or [[] for _ in SCHEMA]
+        table = pa.table([pa.array(c, type=f.type) for c, f in zip(cols, SCHEMA)], schema=SCHEMA)
+        Path(name).parent.mkdir(parents=True, exist_ok=True)
+        pq.write_table(table, name, compression="zstd")
+        stats[name] = {"aircraft_in_region": hits[name], "points": table.num_rows}
+    return stats
 
 
 def assets(day, release="prod-0"):
@@ -219,7 +236,8 @@ def download(day, raw_dir, release="prod-0"):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("day", help="YYYY-MM-DD")
-    ap.add_argument("--region", default="baltic", choices=REGIONS)
+    ap.add_argument("--region", nargs="+", default=list(REGIONS), choices=REGIONS,
+                    help="one or more regions, all read in one pass (default: all)")
     ap.add_argument("--data", default="data", type=Path)
     ap.add_argument("--release", default="prod-0", choices=["prod-0", "mlatonly-0"],
                     help="mlatonly-0: MLAT positions only, an independent check on reported GNSS positions")
@@ -232,13 +250,14 @@ def main():
     else:
         # shortcut: a dropped connection fails the run (no resume); retry the run, or use --keep-raw
         parts = [x["browser_download_url"] for x in assets(a.day, a.release)]
-    region_dir = a.region if a.release == "prod-0" else f"{a.region}-{a.release.removesuffix('-0')}"
-    out = a.data / "parquet" / region_dir / f"{a.day}.parquet"
+    suffix = "" if a.release == "prod-0" else "-" + a.release.removesuffix("-0")
+    outs = {a.data / "parquet" / f"{r}{suffix}" / f"{a.day}.parquet": REGIONS[r] for r in a.region}
     start = time.time()
-    stats = convert(parts, REGIONS[a.region], out)
+    stats = convert(parts, outs)
     stats["seconds"] = round(time.time() - start)
-    stats["parquet_mb"] = round(out.stat().st_size / 1e6, 1)
-    print(json.dumps(stats))
+    for out in outs:
+        stats[str(out)]["parquet_mb"] = round(out.stat().st_size / 1e6, 1)
+    print(json.dumps(stats, indent=1))
 
 
 if __name__ == "__main__":

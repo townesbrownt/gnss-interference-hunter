@@ -141,3 +141,15 @@ One entry per decision: date, decision, why, alternatives rejected.
 - The download now streams into the parser, so the two overlap and no raw copy is written. Rejected: HTTP range requests to skip tar members (the tar has no index, so it would take one request per member).
 - Limit: the 4.4 GB download is now the floor. 50x end to end is not reachable for one region and one day; the gain grows with regions per pass, because every byte downloaded can serve them all.
 - Shortcut: a dropped connection fails the run with no resume. The daily job can just run again; `--keep-raw` downloads with size checks.
+
+## 2026-12-18: Four regions from one download
+- Decision: read the Baltic, Black Sea, Eastern Mediterranean and Middle East boxes (`ingest.REGIONS`) in one pass over each day's release. Townes picked this over history and source locations.
+- Why: after the ingest speed-up, the download is most of the run, and each extra region costs only the parsing of its own traces. These are the areas gpsjam.org and public reporting show as busiest for GNSS interference.
+- How: one combined prefilter regex for all boxes; each trace is parsed once and split by box. The boxes must not overlap (tested). The daily workflow loops aggregate and export over regions. The map has a region selector and zooms to the region's hexagons.
+- Not done: boxes for the Caucasus north of 40 N or Myanmar; Black Sea MLAT coverage is almost nil (6 aircraft), so spoofing there can only be seen as jumps.
+
+## 2026-12-18: MLAT must move like an aircraft
+- Problem: near Tel Aviv, MLAT positions stayed near one inland point while aircraft climbed out over the sea, which made 5 false spoofing labels (docs/validation.md).
+- Decision: an MLAT fix counts only if the MLAT track's speed over 30-120 s is within 50% of the reported ground speed.
+- Rejected: requiring the ADS-B track to be implausible too (a careful spoofer produces a smooth false track, which is the case MLAT is for); excluding airports (spoofing near airports matters).
+- Cost: synthetic recall 0.972 to 0.965, precision 0.998 to 0.990.

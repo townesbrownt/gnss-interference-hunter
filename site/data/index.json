@@ -1,5 +1,17 @@
 [
  {
+  "region": "middle_east",
+  "day": "2026-12-15"
+ },
+ {
+  "region": "east_med",
+  "day": "2026-12-15"
+ },
+ {
+  "region": "black_sea",
+  "day": "2026-12-15"
+ },
+ {
   "region": "baltic",
   "day": "2026-12-15"
  }

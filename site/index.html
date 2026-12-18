@@ -32,6 +32,7 @@
 <div id="panel">
   <h1>GNSS Interference Hunter</h1>
   <p>Share of aircraft whose GPS was disrupted per hexagon of about 36 km², for one UTC day.</p>
+  <p><label for="region">Region</label><select id="region"></select></p>
   <p><label for="day">Day</label><select id="day"></select></p>
   <p><label for="kind">Show</label><select id="kind">
     <option value="a">All disruption</option>
@@ -65,6 +66,8 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl(), "top-right");
 const status = document.getElementById("status");
 const daySel = document.getElementById("day");
+const regionSel = document.getElementById("region");
+const REGION = { baltic: "Baltic", black_sea: "Black Sea", east_med: "Eastern Mediterranean", middle_east: "Middle East" };
 const kindSel = document.getElementById("kind");
 const KIND = { a: "affected", j: "jamming", s: "spoofing" };
 
@@ -82,8 +85,15 @@ async function show(entry) {
   status.textContent = "Loading " + entry.day + "…";
   const res = await fetch(`data/${entry.region}/${entry.day}.json`);
   if (!res.ok) { status.textContent = "Could not load " + entry.day + "."; return; }
+  const newRegion = !current || current.region !== entry.region;
   cells = (await res.json()).cells; current = entry;
   draw();
+  if (newRegion) {
+    const pts = Object.keys(cells).map(c => h3.cellToLatLng(c));
+    if (pts.length) map.fitBounds([[Math.min(...pts.map(p => p[1])), Math.min(...pts.map(p => p[0]))],
+                                   [Math.max(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0]))]], { padding: { top: 30, bottom: 30, right: 30,
+      left: innerWidth > 700 ? document.getElementById("panel").offsetWidth + 30 : 30 } });
+  }
 }
 
 function draw() {
@@ -104,15 +114,21 @@ function draw() {
     map.on("mouseleave", "cells", () => popup.remove());
   }
   const hit = data.features.filter(f => f.properties.c > 0).length;
-  status.textContent = `${data.features.length.toLocaleString()} hexagons, ${hit.toLocaleString()} with ${KIND[kindSel.value]} aircraft, ${entry.region}, ${entry.day} (UTC).`;
+  status.textContent = `${data.features.length.toLocaleString()} hexagons, ${hit.toLocaleString()} with ${KIND[kindSel.value]} aircraft, ${REGION[entry.region] || entry.region}, ${entry.day} (UTC).`;
 }
 
 map.on("load", async () => {
   const index = await (await fetch("data/index.json")).json();
-  for (const e of index) daySel.add(new Option(`${e.day} (${e.region})`, JSON.stringify(e)));
+  const regions = new Set(index.map(e => e.region));
+  for (const r of [...Object.keys(REGION), ...regions]) if (regions.delete(r)) regionSel.add(new Option(REGION[r] || r, r));
+  const fillDays = () => {
+    daySel.replaceChildren(...index.filter(e => e.region === regionSel.value).map(e => new Option(e.day, JSON.stringify(e))));
+    show(JSON.parse(daySel.value));
+  };
+  regionSel.onchange = fillDays;
   daySel.onchange = () => show(JSON.parse(daySel.value));
   kindSel.onchange = () => cells && draw();
-  if (index.length) show(index[0]);
+  if (index.length) fillDays();
 });
 </script>
 </body>

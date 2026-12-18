@@ -71,17 +71,19 @@ def test_unknown_altitude_and_very_short_point():
 
 
 def test_convert_split_tar_to_parquet(tmp_path):
-    out = tmp_path / "out.parquet"
-    stats = convert(make_tar_parts(tmp_path), BALTIC, out)
-    assert stats == {"traces": 2, "aircraft_in_region": 1, "points": 3}
+    out, empty = tmp_path / "out.parquet", tmp_path / "empty.parquet"
+    stats = convert(make_tar_parts(tmp_path), {out: BALTIC, empty: REGIONS["east_med"]})
+    assert stats == {"traces": 2, str(out): {"aircraft_in_region": 1, "points": 3},
+                     str(empty): {"aircraft_in_region": 0, "points": 0}}
     n, nic_max = duckdb.sql(f"select count(*), max(nic) from '{out.as_posix()}'").fetchall()[0]
     assert (n, nic_max) == (3, 8)
 
 
 def test_region_pattern_never_misses_a_point_in_the_box():
     rng = random.Random(0)
-    for bbox in (BALTIC, (-12.5, -3.0, -8.0, 2.0)):  # second box straddles 0 in lon, negative lat
-        pat = region_pattern(bbox)
+    boxes = [*REGIONS.values(), (-12.5, -3.0, -8.0, 2.0)]  # last box straddles 0 in lon, negative lat
+    for bbox in boxes:
+        pat = region_pattern(*boxes)
         for _ in range(2000):
             lat = round(rng.uniform(bbox[0], bbox[1]), rng.choice([0, 1, 6]))
             lon = round(rng.uniform(bbox[2], bbox[3]), rng.choice([0, 1, 6]))
@@ -90,3 +92,11 @@ def test_region_pattern_never_misses_a_point_in_the_box():
                 blob = json.dumps({"icao": "x", "trace": [pt]}, separators=sep).encode()
                 assert pat.search(blob), blob
     assert not region_pattern(BALTIC).search(json.dumps(OUTSIDE).encode())
+    assert not region_pattern(*REGIONS.values()).search(json.dumps(OUTSIDE).encode())
+
+
+def test_regions_do_not_overlap():
+    boxes = list(REGIONS.values())
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            assert a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2], (a, b)

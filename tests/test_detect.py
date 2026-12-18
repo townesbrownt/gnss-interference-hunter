@@ -13,8 +13,8 @@ def point(icao, ts, lat, lon, nic=None, source="adsb_icao", gs=450.0, nac_p=None
 
 
 def track(icao, n, nic_at=lambda i: 8, source_at=lambda i: "adsb_icao", lon_at=None):
-    # ~450 kt eastbound: 0.0115 deg lon per 10 s at lat 55
-    lon_at = lon_at or (lambda i: 20.0 + 0.0115 * i)
+    # 450 kt eastbound: 0.0363 deg lon per 10 s at lat 55 (MLAT speed checks need consistent gs)
+    lon_at = lon_at or (lambda i: 20.0 + 0.0363 * i)
     return [point(icao, i * 10, 55.0, lon_at(i), nic=nic_at(i), source=source_at(i)) for i in range(60)]
 
 
@@ -41,7 +41,7 @@ def test_mlat_while_heard_is_jamming(tmp_path):
 
 def test_jump_with_good_integrity_is_spoofing(tmp_path):
     # position teleports 1 deg (~64 km) east for 10 points while nic stays 8
-    ev = run(tmp_path, track("dddddd", 60, lon_at=lambda i: 20.0 + 0.0115 * i + (1.0 if 20 <= i < 30 else 0)))
+    ev = run(tmp_path, track("dddddd", 60, lon_at=lambda i: 20.0 + 0.0363 * i + (1.0 if 20 <= i < 30 else 0)))
     assert len(ev) == 1 and ev[0]["label"] == "spoofing"
     assert ev[0]["n_jump"] == 2  # jump out and jump back
 
@@ -55,12 +55,12 @@ def test_single_glitch_point_is_not_an_event(tmp_path):
 
 
 def spoofed(icao, out_at, back_at=None):
-    return track(icao, 60, lon_at=lambda i: 20.0 + 0.0115 * i + (1.0 if out_at <= i < (back_at or 99) else 0))
+    return track(icao, 60, lon_at=lambda i: 20.0 + 0.0363 * i + (1.0 if out_at <= i < (back_at or 99) else 0))
 
 
 def mlat_truth(rows, tmp_path, outlier_at=()):
     """MLAT fixes 1 s before each point at the true (unspoofed) position, plus optional lone outliers."""
-    m = [dict(icao=r["icao"], ts=r["ts"] - 1, lat=55.0, lon=20.0 + 0.0115 * i + (2.0 if i in outlier_at else 0), flags=0)
+    m = [dict(icao=r["icao"], ts=r["ts"] - 1, lat=55.0, lon=20.0 + 0.0363 * i + (2.0 if i in outlier_at else 0), flags=0)
          for i, r in enumerate(rows)]
     f = tmp_path / "mlat.parquet"
     pq.write_table(pa.Table.from_pylist(m), f)
@@ -111,7 +111,7 @@ def test_dropout_can_be_switched_off(tmp_path):
 
 def test_low_integrity_mismatch_alone_is_unknown_not_jamming(tmp_path):
     rows = track("mmmmmm", 60, nic_at=lambda i: 6 if 15 <= i < 45 else 8,
-                 lon_at=lambda i: 20.0 + 0.0115 * i + 0.03 * max(0, min(i - 15, 45 - i)))  # slow drag-off, no jump
+                 lon_at=lambda i: 20.0 + 0.0363 * i + 0.03 * max(0, min(i - 15, 45 - i)))  # slow drag-off, no jump
     f = tmp_path / "day.parquet"
     pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
     ev = detect(f, mlat_truth(rows, tmp_path)).to_pylist()
@@ -119,9 +119,21 @@ def test_low_integrity_mismatch_alone_is_unknown_not_jamming(tmp_path):
 
 
 def test_mlat_agreeing_with_a_glitch_overrules_the_jump_rule(tmp_path):
-    rows = track("nnnnnn", 60, lon_at=lambda i: 20.0 + 0.0115 * i + (1.0 if i == 30 else 0))
+    rows = track("nnnnnn", 60, lon_at=lambda i: 20.0 + 0.0363 * i + (1.0 if i == 30 else 0))
     f = tmp_path / "day.parquet"
     pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
     m = mlat_truth([dict(r) for r in rows], tmp_path)
     assert detect(f).to_pylist()[0]["label"] == "spoofing"  # no MLAT: jump out and back
     assert detect(f, m).to_pylist()[0]["label"] == "unknown"
+
+
+def test_stuck_mlat_does_not_make_a_spoof(tmp_path):
+    # MLAT that sits near one point 60 km away while the aircraft flies on (seen at Tel Aviv, 2026-12-15)
+    rows = track("pppppp", 60)
+    m = tmp_path / "mlat.parquet"
+    pq.write_table(pa.Table.from_pylist([dict(icao="pppppp", ts=r["ts"] - 1, lat=55.5, lon=20.0 + 0.001 * i, flags=0)
+                                         for i, r in enumerate(rows)]), m)
+    f = tmp_path / "t.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
+    assert [e["label"] for e in detect(f, m, MLAT_SPEED_TOL=99).to_pylist()] == ["spoofing"]  # without the check
+    assert all(e["label"] != "spoofing" for e in detect(f, m).to_pylist())

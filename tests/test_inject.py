@@ -11,7 +11,7 @@ from gnss_hunter.ingest import SCHEMA
 def flight(icao, n=200, lat=55.0, lon0=16.0, alt=35000, source="adsb_icao", nic=8):
     # eastbound at ~450 kt, one point per 10 s, nic sampled every 3rd point like readsb
     return [dict.fromkeys(SCHEMA.names) | dict(
-        icao=icao, ts=float(i * 10), lat=lat, lon=lon0 + 0.0115 * i, alt_baro=alt, on_ground=False,
+        icao=icao, ts=float(i * 10), lat=lat, lon=lon0 + 0.0363 * i, alt_baro=alt, on_ground=False,
         gs=450.0, source=source, nic=nic if i % 3 == 0 else None) for i in range(n)]
 
 

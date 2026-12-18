@@ -43,6 +43,8 @@ PARAMS = dict(
     MLAT_DT_S=10,  # MLAT fix must be at most this old
     MLAT_WIN=5,
     MLAT_RUN=3,  # sustained: 3 of 5 neighbouring matched points disagree; lone MLAT outliers do not count
+    MLAT_SPEED_TOL=0.5,  # an MLAT fix counts only if the MLAT track's own speed is within 50% of reported gs
+    MLAT_BASE_S=(30, 120),  # ...measured against the MLAT fix 30-120 s earlier (shorter is noise)
     USE_DROPOUT=True,  # False counts only integrity collapse (for comparison with gpsjam.org)
 )
 
@@ -69,16 +71,28 @@ adsb as (
     from air where source like 'adsb%' and coalesce(flags & 1, 0) = 0
     window w as (partition by icao order by ts)
 ),
-mlat as (select icao, ts, lat, lon from ({MLAT_SRC}) where coalesce(flags & 1, 0) = 0),
+-- MLAT from a few receivers in a line can stick near one point (2026-12-15, Tel Aviv departures);
+-- keep only fixes whose own track moves like an aircraft, so a stuck solution cannot fake a spoof.
+mlat_raw as (select icao, ts, lat, lon from ({MLAT_SRC}) where coalesce(flags & 1, 0) = 0),
+mlat as (
+    select icao, ts, lat, lon, 2 * 6371 * asin(sqrt(
+            pow(sin(radians(lat - lat0) / 2), 2)
+            + cos(radians(lat)) * cos(radians(lat0)) * pow(sin(radians(lon - lon0) / 2), 2)))
+        / ((ts - ts0) / 3600.0) / 1.852 as mlat_kt
+    from (select *, first_value(lat) over w0 as lat0, first_value(lon) over w0 as lon0, first_value(ts) over w0 as ts0
+          from mlat_raw
+          window w0 as (partition by icao order by ts range between {MLAT_BASE_S[1]} preceding and {MLAT_BASE_S[0]} preceding))
+    where ts0 is not null
+),
 matched as (
     select icao, ts, 2 * 6371 * asin(sqrt(
             pow(sin(radians(m_lat - lat) / 2), 2)
             + cos(radians(lat)) * cos(radians(m_lat)) * pow(sin(radians(m_lon - lon) / 2), 2))) as mlat_km
     from (
-        select a.icao, a.ts, a.lat, a.lon, m.lat as m_lat, m.lon as m_lon, a.ts - m.ts as age
+        select a.icao, a.ts, a.lat, a.lon, m.lat as m_lat, m.lon as m_lon, a.ts - m.ts as age, a.gs, m.mlat_kt
         from (select * from air where source like 'adsb%' and coalesce(flags & 1, 0) = 0) a
         asof join mlat m on a.icao = m.icao and a.ts >= m.ts
-    ) where age <= {MLAT_DT_S}
+    ) where age <= {MLAT_DT_S} and abs(mlat_kt - gs) <= {MLAT_SPEED_TOL} * gs
 ),
 mismatched as (
     select icao, ts, mlat_km, mlat_km > {MLAT_KM}

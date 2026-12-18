@@ -38,16 +38,22 @@ jobs:
         run: echo "DAY=${{ inputs.day || '' }}" >> "$GITHUB_ENV"
       - if: env.DAY == ''
         run: echo "DAY=$(date -u -d '2 days ago' +%F)" >> "$GITHUB_ENV"
-      - run: uv run python -m gnss_hunter.ingest "$DAY" --region baltic
-      - run: uv run python -m gnss_hunter.ingest "$DAY" --region baltic --release mlatonly-0
-      - run: uv run python -m gnss_hunter.aggregate "data/parquet/baltic/$DAY.parquet"
-      - run: uv run python -m gnss_hunter.export "data/grid/baltic/$DAY-daily-res6.parquet"
+      - run: uv run python -m gnss_hunter.ingest "$DAY"  # all regions in one pass
+      - run: uv run python -m gnss_hunter.ingest "$DAY" --release mlatonly-0
+      - name: Detect, grid and export each region
+        run: |
+          for f in data/parquet/*/"$DAY".parquet; do
+            case "$f" in *-mlatonly/*) continue ;; esac
+            r=$(basename "$(dirname "$f")")
+            uv run python -m gnss_hunter.aggregate "$f"
+            uv run python -m gnss_hunter.export "data/grid/$r/$DAY-daily-res6.parquet"
+          done
       - name: Commit map data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add site/data
-          git commit -m "Map data for $DAY (baltic)" || echo "nothing to commit"
+          git commit -m "Map data for $DAY" || echo "nothing to commit"
           git push
 
   deploy:

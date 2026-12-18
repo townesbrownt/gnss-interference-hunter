@@ -2,6 +2,11 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-18: Four regions
+- `ingest` reads all regions in `REGIONS` (Baltic, Black Sea, Eastern Mediterranean, Middle East) in one pass by default; `convert` takes `{out_path: bbox}`. The daily workflow detects, grids and exports each region; the map has a region selector.
+- `detect`: MLAT fixes count only when the MLAT track's own speed matches the reported ground speed within 50%. Removed 5 false spoofing labels from stuck MLAT near Tel Aviv. Test tracks now move at their stated 450 kt.
+- `scripts/compare_gpsjam.py` works for any region. Results per region in `docs/validation.md`.
+
 ## 2026-12-17: Jamming and spoofing layers on the map
 - `aggregate.grid` also counts jamming and spoofing aircraft per cell; `export` writes `[n_aircraft, n_affected, n_jamming, n_spoofing]` per cell.
 - Map: a "Show" selector switches between all disruption, jamming and spoofing; the popup gives all three counts. 2026-12-15: 8,993 cells with affected aircraft, 8,860 with jamming, 0 with spoofing (as in M4).

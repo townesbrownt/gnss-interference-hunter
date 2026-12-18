@@ -97,3 +97,33 @@ Because no second aircraft nearby had spoofing evidence, all five are now labell
 - Baseline with no spoofer: 0 aircraft labelled spoofing. Before the review fix, 2 were (SDM6662, SDM6329): cleaning resets their integrity to good but cannot fix their real false positions, which jump repeatedly. The jump rule now applies only where no MLAT fix covered the event, and here the synthetic MLAT (which copies the reported positions) agreed with them. So this baseline does not test those aircraft fairly.
 
 **Not shown.** Spoofers that move positions slowly (drag-off) rather than in one step: the MLAT check would catch these, but the harness only injects fixed offsets. Many aircraft spoofed to one shared false location: not tested, and there was none on this day. Days or regions where MLAT coverage is thinner.
+
+## 2026-12-18: Four regions, and an MLAT speed check (housekeeping)
+Same day, 2026-12-15, now read for four regions in one pass (`ingest.REGIONS`).
+
+| Region | Aircraft | Points | Events kept | Jamming | Unknown | Spoofing |
+|---|---|---|---|---|---|---|
+| Baltic | 956 | 553,729 | 855 | 828 | 27 | 0 |
+| Black Sea | 1,639 | 545,117 | 1,129 | 1,088 | 41 | 0 |
+| Eastern Mediterranean | 1,392 | 530,121 | 295 | 263 | 32 | 0 |
+| Middle East | 1,878 | 1,039,590 | 984 | 940 | 44 | 0 |
+
+MLAT-only positions in the box: Baltic 846 aircraft, Eastern Mediterranean 245, Middle East 51, Black Sea 6. So outside the Baltic the spoofing check rarely has MLAT to compare against, and most false positions there can only show up as jumps.
+
+**Against gpsjam.org** (`scripts/compare_gpsjam.py`, res-4 hexes with at least 10 aircraft in both, all disruption):
+
+| Region | Hexes | Pearson r | Spearman rho | Hexes over 10%: ours, gpsjam, both |
+|---|---|---|---|---|
+| Baltic | 325 | 0.753 | 0.673 | 252, 59, 59 |
+| Black Sea | 129 | 0.665 | 0.659 | 81, 46, 41 |
+| Eastern Mediterranean | 290 | 0.799 | 0.693 | 26, 22, 17 |
+| Middle East | 234 | 0.834 | 0.639 | 11, 12, 7 |
+
+The Baltic row is unchanged from M2. In the new regions, 65 of gpsjam's 80 hexes over 10% are also over 10% for us (Baltic: 59 of 59).
+
+**Worked example: stuck MLAT near Tel Aviv.** The first Eastern Mediterranean run labelled 5 events spoofing, all on departures from Tel Aviv (BBG442, WMT5600, ELY325, ELY2367, ISR347), at good integrity, with the ADS-B position up to 121 km from MLAT. For BBG442 the ADS-B track is a steady westbound climb over the sea, from 32.05 N 34.54 E to 32.30 N 33.69 E. The MLAT track sits near 31.85 N 35.0 E, inland, and covers about 20 km in 6 minutes. For ELY325, MLAT stays at about 31.85-31.91 N 34.95-35.01 E while ADS-B moves 30 km west. An aircraft climbing at 20,000 ft does not hover, so the MLAT solution was wrong, not the GPS.
+- Fix: an MLAT fix now counts only if the MLAT track's own speed, measured against its fix 30-120 s earlier, is within 50% of the reported ground speed (`MLAT_SPEED_TOL`, `MLAT_BASE_S` in `detect.py`). After the fix the 5 events are unknown or jamming, and no region has spoofing events on this day. Test: `test_stuck_mlat_does_not_make_a_spoof`.
+- The test tracks used before claimed 450 kt but moved at 143 kt. They now move at 450 kt, so the speed check sees consistent data.
+
+**Synthetic spoofers after the fix** (`scripts/spoofing_eval.py data/parquet/baltic/2026-12-15.parquet`, same 10 trials): recall 0.965, precision 0.990 (492 truth, 480 detected), down from 0.972 and 0.998. With no spoofer, 0 aircraft are labelled spoofing. On the real Baltic day the evaluation's event counts are 869 jamming and 29 unknown (before corroboration).
+

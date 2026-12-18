@@ -12,15 +12,18 @@ import sys
 
 import duckdb
 import h3
+from pathlib import Path
+
 import pyarrow as pa
 
 from gnss_hunter.aggregate import corroborate, grid
 from gnss_hunter.detect import detect, points
+from gnss_hunter.ingest import REGIONS
 
 MIN_AIRCRAFT = 10  # both sources must see at least this many aircraft in a hex
 
 day_file, ref_file = sys.argv[1], sys.argv[2]
-lat0, lat1, lon0, lon1 = 52.5, 60.0, 14.0, 28.0  # region box; only hexes centred inside it
+lat0, lat1, lon0, lon1 = REGIONS[Path(day_file).parent.name]  # region box; only hexes centred inside it
 ref_sql = f"select * from read_csv('{ref_file}', header=true, columns={{'hex':'varchar','count_good_aircraft':'int','count_bad_aircraft':'int'}})"
 
 
