@@ -2,7 +2,7 @@ import numpy as np
 
 from gnss_hunter.inject import ground_km
 from gnss_hunter.localize import Data
-from gnss_hunter.sources import cells, find_sources, link, refine
+from gnss_hunter.sources import cells, find_sources, link, locate, refine
 
 BOX = (52.5, 60.0, 14.0, 28.0)
 
@@ -62,3 +62,33 @@ def test_refine_allows_for_aircraft_that_vanish():
 
 def test_refine_of_nothing():
     assert refine([], [[]], [None], set()) == []
+
+
+def guess(lat, lon):
+    return dict(est(lat, lon), rp_km=140.0, strength=0.9)
+
+
+def test_one_jammer_split_by_link_is_reported_once():
+    truth = (56.0, 21.0)
+    data = [traffic([(*truth, 150)], seed=s) for s in range(4)]
+    windows = [[guess(56.0, 20.55)], [guess(56.0, 20.55)], [guess(56.0, 21.5)], [guess(56.0, 21.5)]]
+    assert len(link(windows)) == 2
+    out = locate(windows, data, BOX, set())
+    assert len(out) == 1 and out[0]["windows"] == [0, 1, 2, 3]
+    assert ground_km(*truth, out[0]["lat"], out[0]["lon"]) < 4 and out[0]["r95_km"] > 45  # the disagreement still widens it
+
+
+def test_a_distant_source_does_not_shift_another():
+    truth = [(54.0, 18.0, 130), (59.0, 25.0, 130)]
+    data = [traffic(truth, seed=s) for s in (1, 2)] + [None]
+    windows = [[guess(la + 0.1, lo + 0.2) for la, lo, _ in truth]] * 2 + [[]]
+    for (la, lo, _), s in zip(truth, sorted(refine(link(windows), windows, data, set()), key=lambda s: s["lat"])):
+        assert ground_km(la, lo, s["lat"], s["lon"]) < 4
+
+
+def test_a_window_that_disagrees_widens_the_radius():
+    truth = (56.0, 21.0)
+    data = [traffic([(*truth, 150)], seed=s) for s in (1, 2, 3)]
+    windows = [[guess(*truth)], [guess(*truth)], [guess(56.0, 22.6)]]  # 100 km east
+    out = locate(windows, data, BOX, set())
+    assert len(out) == 1 and 95 < out[0]["r95_km"] < 105

@@ -207,3 +207,34 @@ uv run python scripts/sources_eval.py 2026-12-10 40 6 baltic 59.3,61,28.5,32    
 **Real data.** 2026-12-10 now gives three sources: one near St Petersburg and two about 115 km apart (cell centres) in and around Kaliningrad. All four windows place a source in the St Petersburg area, but only two agree within 50 km; the other two lie roughly 50 and 100 km away from the published one, so the place is rough. This fits public reporting without confirming it: the Finnish Coast Guard said it believes Russia jams signals to protect its oil ports at the eastern end of the Gulf of Finland (Yle, 2024-10-31: https://yle.fi/a/74-20121555). The article does not name a transmitter site. The fit of the last 6-hour window needs both Kaliningrad sources at once, but their circles overlap, so they could also be one moving or badly resolved source.
 
 **Entries above this one** used the old Baltic box and, for sources, the factor 1.5 and ranges up to 300 km. To re-create them, check out commit c605d04 and ingest the day again. Day files ingested before this change cover the old box only.
+
+## 2026-12-19: One position per day (`sources.refine`)
+
+**Commands.** (last arguments: trials, seed, region, corner)
+```
+uv run python scripts/sources_eval.py 2026-12-10 40 5 baltic                      # used for tuning
+uv run python scripts/sources_eval.py 2026-12-10 40 4 baltic 59.3,61,28.5,32      # used for tuning
+uv run python scripts/sources_eval.py 2026-12-10 40 11 baltic
+uv run python scripts/sources_eval.py 2026-12-10 40 12 baltic 59.3,61,28.5,32
+uv run python scripts/sources_eval.py 2026-12-10 40 22 baltic 59.3,61,28.5,32
+uv run python scripts/sources_eval.py 2026-12-15 40 21 baltic                     # another day's traffic, old smaller box
+```
+
+**What changed.** One position is fitted to all windows of a source at once, and the model allows for jammed aircraft that vanish where there is no MLAT. The test is also stricter than before: in cells with MLAT only a random 30-100% of jammed aircraft stay visible, which the model does not know. So these rows are not comparable with the entries above; the "old" columns run the old method (mean of the windows, radius times 2.6) on the same trials.
+
+| Test | Sources new / old | False new / old | Median error new / old | 90th pct new / old | Median radius new / old | Jammer inside new / old |
+|---|---|---|---|---|---|---|
+| General, seed 5 (tuning) | 32 / 33 | 0 / 1 | 6.1 / 9.1 km | 14.7 / 17.4 km | 27 / 32 km | 1.00 / 1.00 |
+| Corner, seed 4 (tuning) | 19 / 19 | 0 / 1 | 9.3 / 14.1 km | 24.0 / 27.8 km | 40 / 54 km | 1.00 / 1.00 |
+| General, seed 11 | 22 / 22 | 0 / 0 | 4.7 / 6.8 km | 10.0 / 17.9 km | 30 / 40 km | 0.95 / 0.95 |
+| Corner, seed 12 | 17 / 17 | 1 / 0 | 9.1 / 12.9 km | 19.0 / 29.4 km | 37 / 50 km | 0.94 / 1.00 |
+| Corner, seed 22 | 23 / 23 | 0 / 0 | 9.6 / 18.4 km | 18.5 / 23.5 km | 37 / 55 km | 1.00 / 1.00 |
+| Other day, seed 21 | 22 / 22 | 0 / 0 | 6.2 / 7.4 km | 15.1 / 18.9 km | 29 / 35 km | 1.00 / 1.00 |
+
+Corner rows count sources in the corner only. Errors are for sources within 50 km of a jammer. No jammer was reported twice in any test.
+
+- **How independent the rows are.** The radius rule, 1.5 times the spread combined with a 20 km floor, was set on seeds 5 and 4 with a prototype. Seeds 11, 12 and 21 had been looked at by then; seed 22 had not. Each row rests on 17-32 sources.
+- **When windows disagree, the small circle fails.** Before the last change, sources that another window placed 50-150 km away had the jammer inside the radius in 2 of 4 cases. The radius now reaches that other estimate. In the repeat it held 3 of the 4; the fourth was a false source. Four cases are too few to calibrate this.
+- **Still optimistic.** Planted jammers fit the model's shape (one fixed ground transmitter each). Moving or grouped transmitters are not tested.
+
+**Real data.** 2026-12-10 gives the same three sources. The two around Kaliningrad now have published radii of 50 and 55 km (80 and 85 before). The one near St Petersburg is seen in two windows, and the other two windows point about 70 and 130 km away, so its radius grows from 75 to 135 km. 2026-12-11, estimated separately, also gives a source near Kaliningrad (40 km from one of the 2026-12-10 cells with the old method), and none near St Petersburg.

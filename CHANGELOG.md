@@ -2,6 +2,11 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-19: More accurate jammer locations
+- `sources.refine` fits one position per jammer to the whole day instead of averaging 6-hour windows, and allows for jammed aircraft that vanish where there is no MLAT. Typical error in unseen corner tests: 18.4 to 9.6 km and 12.9 to 9.1 km (`docs/validation.md`).
+- New radius: smaller where the windows agree, wider where another window points elsewhere. 2026-12-10: Kaliningrad 80 and 85 km become 50 and 55 km, St Petersburg 75 km becomes 135 km.
+- `scripts/sources_eval.py` is stricter (only part of the jammed aircraft stay visible under MLAT), compares with the old method, and counts duplicates.
+
 ## 2026-12-18: New look for the map page
 - Three color palettes with a switch (Lagoon, Copper, Glacier). The accent color is used for jammers only.
 - Days are marks on a ruler, with a dot on days that have jammer estimates; B612 type; a simpler basemap.

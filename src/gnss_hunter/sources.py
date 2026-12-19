@@ -47,6 +47,7 @@ MIN_AIRCRAFT = 20  # affected aircraft this source explains best, per window (a 
 MIN_STRENGTH = 0.3  # share of aircraft affected well inside the source's reach
 MAX_R95_KM = 50.0
 MIN_WINDOWS = 2
+DISPUTE_KM = 150.0  # a window without this source that points this close may mean the same jammer: the radius must reach it
 LINK_KM = 50.0  # estimates from different windows closer than this are the same source
 COVER_DEG = 0.5  # cell size of the MLAT coverage map
 R95_SCALE, R95_FLOOR_KM = 1.5, 20.0  # final radius = hypot(scale * spread, floor); learned on synthetic days (docs/validation.md)
@@ -210,8 +211,9 @@ def refine(found, windows, data, cover):
     if not found:
         return []
     lat0, lon0 = (np.mean([f[k] for f in found]) for k in ("lat", "lon"))
-    kx = KM_PER_DEG * np.cos(np.radians(lat0))
-    xy = lambda lat, lon: ((lon - lon0) * kx, (lat - lat0) * KM_PER_DEG)
+    # x is in equator km: the region spans 10 degrees of latitude, so each distance uses the cosine at its own mid-latitude
+    xy = lambda lat, lon: ((lon - lon0) * KM_PER_DEG, (lat - lat0) * KM_PER_DEG)
+    cos_at = lambda y: np.cos(np.radians(lat0 + y / KM_PER_DEG))
     # p = [logit v0, x, y per found source, then per window: log s, logit b, (log R, logit a) per found, (x, y, log R, logit a) per other]
     p0, lo, hi, scale, parts = [], [], [], [], []
 
@@ -255,13 +257,15 @@ def refine(found, windows, data, cover):
                 clear, bg = np.full(len(x), 1 - _sig(p[e + 1])), _sig(p[e + 1])  # probability of no jamming
                 slopes = []
                 for c, r in terms:
-                    dx, dy, rp, a = x - p[c], y - p[c + 1], np.exp(p[r]), _sig(p[r + 1])
+                    mid = np.radians(lat0 + (y + p[c + 1]) / 2 / KM_PER_DEG)
+                    dx, dy, rp, a = (x - p[c]) * np.cos(mid), y - p[c + 1], np.exp(p[r]), _sig(p[r + 1])
+                    turn = (x - p[c]) * np.sin(mid) * np.radians(0.5) / KM_PER_DEG  # -d(dx)/d(source y)
                     dist = np.hypot(dx, dy) + 1e-6
                     z = (np.minimum(hor, rp) - dist) / s
                     g = _sig(z)
                     one = 1 - a * g
                     clear *= one
-                    slopes.append((c, r, a * g * (1 - g) / one, dx / dist / s, dy / dist / s, (rp < hor) * rp / s, z, g * a * (1 - a) / one))
+                    slopes.append((c, r, a * g * (1 - g) / one, dx * np.cos(mid) / dist / s, (dy + dx * turn) / dist / s, (rp < hor) * rp / s, z, g * a * (1 - a) / one))
                 jac[:, e + 1] = bg * clear
                 for c, r, u, ux, uy, ur, z, ua in slopes:  # d(probability of jamming)
                     u, ua = u * clear, ua * clear
@@ -291,9 +295,35 @@ def refine(found, windows, data, cover):
     jack = np.array([fit(best, k) for k in range(FOLDS)])
     out = []
     for f, c in zip(found, at):
-        dev = jack[:, c:c + 2] - jack[:, c:c + 2].mean(0)
+        dev = (jack[:, c:c + 2] - jack[:, c:c + 2].mean(0)) * [cos_at(best[c + 1]), 1]
         spread = max(ellipse((FOLDS - 1) / FOLDS * dev.T @ dev)[0], f["r95_km"])
-        out.append({**f, "lat": float(lat0 + best[c + 1] / KM_PER_DEG), "lon": float(lon0 + best[c] / kx), "r95_km": float(np.hypot(R95_SCALE * spread, R95_FLOOR_KM))})
+        out.append({**f, "lat": float(lat0 + best[c + 1] / KM_PER_DEG), "lon": float(lon0 + best[c] / KM_PER_DEG), "r95_km": float(np.hypot(R95_SCALE * spread, R95_FLOOR_KM))})
+    return out
+
+
+def locate(windows, data, bbox, cover):
+    """link, then refine; joins two groups that turn out to be one jammer, drops fits that ran away, and widens
+    the radius where another window disagrees."""
+    found = link([[s for s in ss if good(s, bbox)] for ss in windows])
+    while True:
+        fine = refine(found, windows, data, cover)
+        twins = [(i, j) for i in range(len(fine)) for j in range(i) if not set(fine[i]["windows"]) & set(fine[j]["windows"])
+                 and ground_km(fine[i]["lat"], fine[i]["lon"], fine[j]["lat"], fine[j]["lon"]) <= LINK_KM]
+        if not twins:
+            break
+        a, b = (found[k] for k in twins[0])
+        apart = float(ground_km(a["lat"], a["lon"], b["lat"], b["lon"]))
+        found = [f for f in found if f is not a and f is not b] + [dict(
+            lat=(a["lat"] + b["lat"]) / 2, lon=(a["lon"] + b["lon"]) / 2, windows=sorted(a["windows"] + b["windows"]),
+            n_aircraft=max(a["n_aircraft"], b["n_aircraft"]), r95_km=max(a["r95_km"], b["r95_km"]) + apart / 2)]
+    out = [s for s, f in zip(fine, found) if ground_km(s["lat"], s["lon"], f["lat"], f["lon"]) <= LINK_KM
+            and bbox[0] <= s["lat"] <= bbox[1] and bbox[2] <= s["lon"] <= bbox[3]]
+    for w, ss in enumerate(windows):
+        for e in ss:
+            if out and good(e, bbox):
+                far, s = min(((float(ground_km(s["lat"], s["lon"], e["lat"], e["lon"])), s) for s in out), key=lambda t: t[0])
+                if w not in s["windows"] and far <= DISPUTE_KM:
+                    s["r95_km"] = max(s["r95_km"], far)
     return out
 
 
@@ -315,8 +345,7 @@ def day_sources(pts, kept, bbox, t0, cover):
         d = prepare(sub, kept, a, a + WINDOW_H * 3600)
         data.append(d)
         windows.append(find_sources(d, bbox) if d is not None else [])
-    found = refine(link([[s for s in ss if good(s, bbox)] for ss in windows]), windows, data, cover)
-    return [s for s in found if bbox[0] <= s["lat"] <= bbox[1] and bbox[2] <= s["lon"] <= bbox[3]], windows
+    return locate(windows, data, bbox, cover), windows
 
 
 def main():

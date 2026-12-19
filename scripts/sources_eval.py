@@ -4,12 +4,14 @@ Each trial plants 0-3 random jammers (on for 6-24 h, range 100-450 km, soft edge
 outside the region) in one region's cleaned real traffic, then runs detect, corroborate and day_sources as
 on a real day. Two things make it realistic:
 - an aircraft that loses GPS stays visible only where MLAT really works: injected dropouts are deleted in
-  0.5-degree cells that had no MLAT that day
+  0.5-degree cells that had no MLAT that day, and partly in the others (see mask_dropouts)
 - trials without a jammer get faulty avionics instead: 5% of aircraft report bad integrity all day
 
 - findable: a jammer inside the region, on for at least 2 whole windows with at least MIN_AIRCRAFT aircraft in range
 - recall: findable jammers paired one-to-one with a reported source within 50 km
 - false source: a reported source more than 50 km from every jammer
+- extra: a second source reported for a jammer that already has one
+- plain: the same days without sources.refine (mean of the windows, radius times 2.6: the method until 2026-12-18)
 - coverage: share of ALL reported sources with a jammer inside the reported r95 radius
 
 Usage: uv run python scripts/sources_eval.py 2026-12-15 [trials] [seed] [region ...]
@@ -39,11 +41,18 @@ from gnss_hunter.inject import Jammer, clean, ground_km, inject
 MATCH_KM = 50
 
 
-def mask_dropouts(t, path):
-    """Remove injected MLAT points where no MLAT was received on the real day."""
-    seen = sources.mlat_cover(path, mlat_file(path))
-    src = t.column("source").to_pylist()
-    return t.filter(pa.array([s != "mlat" or c in seen for s, c in zip(src, sources.cells(t.column("lat"), t.column("lon")))]))
+def mask_dropouts(t, path, rng):
+    """Remove injected MLAT points where no MLAT was received that day, and some where it was.
+
+    sources.refine assumes every jammed aircraft stays visible in a covered cell. Here each covered cell shows
+    only a random 30-100% of them, so the test does not simply repeat the model's own assumption.
+    """
+    share = {c: rng.uniform(0.3, 1) for c in sorted(sources.mlat_cover(path, mlat_file(path)))}
+    luck = {}
+    keep = []
+    for s, c, a in zip(t.column("source").to_pylist(), sources.cells(t.column("lat"), t.column("lon")), t.column("icao").to_pylist()):
+        keep.append(s != "mlat" or luck.setdefault((a, c), rng.random()) < share.get(c, 0))
+    return t.filter(pa.array(keep))
 
 
 def faults(t, rng, share=0.05):
@@ -73,7 +82,7 @@ def trial(args):
     path = f"data/parquet/{region}/{day}.parquet"
     real = pq.read_table(path)
     base = clean(real)
-    t = mask_dropouts(inject(base, jammers, seed=k)[0], path) if jammers else faults(base, rng)
+    t = mask_dropouts(inject(base, jammers, seed=k)[0], path, rng) if jammers else faults(base, rng)
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "t.parquet"
         pq.write_table(t, f)
@@ -95,6 +104,19 @@ def trial(args):
 
 def nearest(s, truth):
     return min((float(ground_km(s["lat"], s["lon"], a, b)) for a, b, _ in truth), default=np.inf)
+
+
+def contested(truth, found, windows):
+    """(distance to nearest jammer, r95) of sources that a window outside their group places 50-150 km away."""
+    km = lambda a, b: float(ground_km(a["lat"], a["lon"], b["lat"], b["lon"]))
+    odd = set()
+    for w, ss in enumerate(windows):
+        for e in ss:
+            if found and e["n_aircraft"] >= sources.MIN_AIRCRAFT and e["strength"] >= sources.MIN_STRENGTH and e["r95_km"] <= sources.MAX_R95_KM:
+                i = min(range(len(found)), key=lambda i: km(found[i], e))
+                if w not in found[i]["windows"] and 50 < km(found[i], e) <= 150:
+                    odd.add(i)
+    return [(nearest(found[i], truth), found[i]["r95_km"]) for i in odd]
 
 
 def report(name, rows):
@@ -120,7 +142,7 @@ if __name__ == "__main__":
     jobs = [(day, regions[(k // 4) % len(regions)], k, seed, area) for k in range(n)]
     with ProcessPoolExecutor(min(4, default_workers())) as pool:
         res = list(pool.map(trial, jobs))
-    final, single, hit, findable, all_j = [], [], 0, 0, 0
+    final, single, plain, hit, findable, all_j, extra = [], [], [], 0, 0, 0, 0
     for region, k, truth, found, windows in res:
         e = [(nearest(s, truth), s["r95_km"]) for s in found]
         final += [(k, *x) for x in e]
@@ -130,17 +152,22 @@ if __name__ == "__main__":
             dist = np.array([[ground_km(s["lat"], s["lon"], a, b) for s in found] for a, b, _ in truth])
             for i, m in zip(*linear_sum_assignment(np.minimum(dist, MATCH_KM + 1))):
                 got[i] = dist[i, m] <= MATCH_KM
+            extra += int((dist.min(0) <= MATCH_KM).sum()) - sum(got)
+        plain += [(nearest(s, truth), 2.6 * s["r95_km"]) for s in sources.link([[s for s in w if sources.good(s, REGIONS[region])] for w in windows])
+                  if not area or (area[0] - 1 <= s["lat"] <= area[1] + 1 and area[2] - 1 <= s["lon"] <= area[3] + 1)]
         all_j += len(truth)
         findable += sum(f for *_, f in truth)
         hit += sum(g and f for g, (*_, f) in zip(got, truth))
         print(f"trial {k} {region}: {len(truth)} jammers ({sum(f for *_, f in truth)} findable), found {len(found)}: "
               + ", ".join(f"err {d:.0f} km (r95 {r:.0f})" for d, r in e))
-    print(f"\n{n} trials, {all_j} jammers, {findable} findable: recall {hit / max(findable, 1):.2f}")
+    print(f"\n{n} trials, {all_j} jammers, {findable} findable: recall {hit / max(findable, 1):.2f}, {extra} extra")
     if area:
         near = [(nearest(s, truth), s["r95_km"]) for _, _, truth, found, _ in res for s in found
                 if area[0] - 1 <= s["lat"] <= area[1] + 1 and area[2] - 1 <= s["lon"] <= area[3] + 1]
         report(f"sources in the area ({n} trials with a jammer there)", near)
         if near:
             print("  error / r95, sorted: " + " ".join(f"{d / r:.2f}" for d, r in sorted(near, key=lambda x: x[0] / x[1])))
+    report("plain" + (", in the area" if area else ""), plain)
     report("single windows", [x[1:] for x in single])
     report("sources (2+ windows agree)", [x[1:] for x in final])
+    report("  of these, with another window pointing 50-150 km away", [x for *_, truth, found, windows in res for x in contested(truth, found, windows)])

@@ -21,6 +21,7 @@ Open pipeline that detects GNSS jamming and spoofing from public ADS-B aircraft 
 | gpsjam's hexagons over 10% affected that we also put over 10% | Baltic 59 of 59; other three regions 65 of 80 |
 | Synthetic jammers planted in real traffic (20 trials) | recall 0.970, precision 0.986 |
 | Synthetic spoofers with MLAT (10 trials) | recall 0.949, precision 0.994; 0 false spoofing labels without a spoofer |
+| Several jammers at once, as on the map (synthetic, trials not used for tuning) | median error 4.7 and 6.2 km across the Baltic, 9.1 and 9.6 km in the hard St Petersburg corner; 1 of 84 reported sources false |
 | Jammer position from aircraft (40 synthetic trials) | median error 2.7 km, 90th percentile 6.6 km; 95% ellipse held the truth in 19 of 20 held-out trials |
 | Several jammers on one day, Baltic (40 synthetic days on 2026-12-10 traffic, 0-3 jammers each) | 35 sources reported, none over 50 km from a jammer; 23 of 26 findable jammers found; median error 6.9 km; jammer inside the stated radius for 34 of 35 |
 | The same near St Petersburg, where aircraft are tracked from one side only (80 synthetic days) | 45 sources reported there, 3 over 50 km from a jammer; median error 18 to 20 km; about 0.6 of all findable jammers found in these runs |
