@@ -11,7 +11,6 @@ on a real day. Two things make it realistic:
 - recall: findable jammers paired one-to-one with a reported source within 50 km
 - false source: a reported source more than 50 km from every jammer
 - coverage: share of ALL reported sources with a jammer inside the reported r95 radius
-- scale: factor on the unscaled radius that covers 95% of reported sources in half the trials, tested on the other half
 
 Usage: uv run python scripts/sources_eval.py 2026-12-15 [trials] [seed] [region ...]
        uv run python scripts/sources_eval.py 2026-12-10 30 4 baltic 59.3,61,28.5,32
@@ -38,20 +37,13 @@ from gnss_hunter.ingest import REGIONS, be_gentle, default_workers
 from gnss_hunter.inject import Jammer, clean, ground_km, inject
 
 MATCH_KM = 50
-CELL = 0.5
 
 
-def _cells(t):
-    return list(zip(*((t.column(k).to_numpy() // CELL).astype(int).tolist() for k in ("lat", "lon"))))
-
-
-def mask_dropouts(t, real, path):
+def mask_dropouts(t, path):
     """Remove injected MLAT points where no MLAT was received on the real day."""
-    seen = set(_cells(real.filter(pc.equal(real.column("source"), "mlat")).select(["lat", "lon"])))
-    if mlat_file(path):
-        seen |= set(_cells(pq.read_table(mlat_file(path), columns=["lat", "lon"])))
+    seen = sources.mlat_cover(path, mlat_file(path))
     src = t.column("source").to_pylist()
-    return t.filter(pa.array([s != "mlat" or c in seen for s, c in zip(src, _cells(t))]))
+    return t.filter(pa.array([s != "mlat" or c in seen for s, c in zip(src, sources.cells(t.column("lat"), t.column("lon")))]))
 
 
 def faults(t, rng, share=0.05):
@@ -81,13 +73,13 @@ def trial(args):
     path = f"data/parquet/{region}/{day}.parquet"
     real = pq.read_table(path)
     base = clean(real)
-    t = mask_dropouts(inject(base, jammers, seed=k)[0], real, path) if jammers else faults(base, rng)
+    t = mask_dropouts(inject(base, jammers, seed=k)[0], path) if jammers else faults(base, rng)
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "t.parquet"
         pq.write_table(t, f)
         ev = corroborate(detect(f))
         pts = points(f)
-    found, windows = sources.day_sources(pts, ev.filter(ev.column("kept")), REGIONS[region], t0)
+    found, windows = sources.day_sources(pts, ev.filter(ev.column("kept")), REGIONS[region], t0, sources.mlat_cover(path, mlat_file(path)))
     icao, ts = np.array(base.column("icao").to_pylist()), base.column("ts").to_numpy()
     lat, lon = base.column("lat").to_numpy(), base.column("lon").to_numpy()
     truth = []
@@ -152,8 +144,3 @@ if __name__ == "__main__":
             print("  error / r95, sorted: " + " ".join(f"{d / r:.2f}" for d, r in sorted(near, key=lambda x: x[0] / x[1])))
     report("single windows", [x[1:] for x in single])
     report("sources (2+ windows agree)", [x[1:] for x in final])
-    odd = np.array([d / r * sources.R95_SCALE for k, d, r in final if k // (4 * len(regions)) % 2])
-    even = np.array([d / r * sources.R95_SCALE for k, d, r in final if not k // (4 * len(regions)) % 2])
-    if len(odd) and len(even):
-        sc = np.quantile(odd, 0.95)
-        print(f"r95 scale learned on {len(odd)} sources: {sc:.2f}; covers {np.mean(even <= sc):.2f} of {len(even)} held-out sources")

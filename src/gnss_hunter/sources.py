@@ -11,7 +11,9 @@ were left out of the fit better than before (FOLDS-fold cross-validation over wh
 points of one aircraft are correlated). The same refits give a jackknife position covariance.
 
 A source counts as found only if it passes the gates in `good` and is found again, independently, in
-at least MIN_WINDOWS windows of the day.
+at least MIN_WINDOWS windows of the day. `refine` then fits one position per found source to all its
+windows at once. It also allows for jammed aircraft that vanish: where no MLAT exists, an aircraft that
+loses GPS usually disappears from the data, so "only healthy aircraft seen" is weak evidence there.
 
 Usage: uv run python -m gnss_hunter.sources data/parquet/baltic/2026-12-15.parquet
 Writes data/sources/<region>/<day>.json at full precision, for local study only. That folder is
@@ -26,6 +28,7 @@ from pathlib import Path
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
+import pyarrow.parquet as pq
 from scipy.optimize import least_squares
 
 from gnss_hunter.aggregate import corroborate
@@ -45,7 +48,8 @@ MIN_STRENGTH = 0.3  # share of aircraft affected well inside the source's reach
 MAX_R95_KM = 50.0
 MIN_WINDOWS = 2
 LINK_KM = 50.0  # estimates from different windows closer than this are the same source
-R95_SCALE = 2.6  # widens the final radius; learned on synthetic days, scripts/sources_eval.py (docs/validation.md)
+COVER_DEG = 0.5  # cell size of the MLAT coverage map
+R95_SCALE, R95_FLOOR_KM = 1.5, 20.0  # final radius = hypot(scale * spread, floor); learned on synthetic days (docs/validation.md)
 
 
 def _sig(z):
@@ -153,8 +157,8 @@ def link(windows):
     """Group estimates from different windows into sources seen in at least MIN_WINDOWS of them.
 
     windows: one list of estimates per window. Position: mean weighted by 1/r95². Radius: the larger of
-    the best single window's r95 and the distance to the furthest member, so disagreement widens it,
-    times R95_SCALE.
+    the best single window's r95 and the distance to the furthest member, so disagreement widens it.
+    Unscaled: `refine` makes the final position and radius.
     """
     left = sorted(((s, w) for w, ss in enumerate(windows) for s in ss), key=lambda t: t[0]["r95_km"])
     out = []
@@ -171,29 +175,148 @@ def link(windows):
         wt = np.array([1 / max(s["r95_km"], 1.0) ** 2 for s in g])
         lat, lon = (float(np.average([s[k] for s in g], weights=wt)) for k in ("lat", "lon"))
         out.append(dict(lat=lat, lon=lon, windows=sorted(group), n_aircraft=max(s["n_aircraft"] for s in g),
-                        r95_km=R95_SCALE * float(max(min(s["r95_km"] for s in g),
-                                                     max(ground_km(lat, lon, s["lat"], s["lon"]) for s in g)))))
+                        r95_km=float(max(min(s["r95_km"] for s in g), max(ground_km(lat, lon, s["lat"], s["lon"]) for s in g)))))
     return out
 
 
-def day_sources(pts, kept, bbox, t0):
+def cells(lat, lon):
+    return list(zip(np.floor(np.asarray(lat) / COVER_DEG).astype(int).tolist(), np.floor(np.asarray(lon) / COVER_DEG).astype(int).tolist()))
+
+
+def mlat_cover(parquet, mlat=None):
+    """Cells where any aircraft was tracked by MLAT that day, so one that lost GPS would still be seen."""
+    t = pq.read_table(parquet, columns=["lat", "lon", "source"])
+    t = t.filter(pc.equal(t.column("source"), "mlat"))
+    out = set(cells(t.column("lat"), t.column("lon")))
+    if mlat:
+        t = pq.read_table(mlat, columns=["lat", "lon"])
+        out |= set(cells(t.column("lat"), t.column("lon")))
+    return out
+
+
+def _logit(a):
+    a = np.clip(a, 0.01, 0.99)
+    return np.log(a / (1 - a))
+
+
+def refine(found, windows, data, cover):
+    """One position per found source, fitted to every window it was seen in, with a fresh jackknife radius.
+
+    windows: all estimates per window; data: the matching localize.Data (or None); cover: mlat_cover().
+    Range, strength, edge and background stay free per window, and a window's other sources are fitted along.
+    A jammed aircraft is visible with probability v (1 in `cover`, a fitted v0 elsewhere), so the share of
+    VISIBLE aircraft that are affected is P v / (1 - P + P v).
+    """
+    if not found:
+        return []
+    lat0, lon0 = (np.mean([f[k] for f in found]) for k in ("lat", "lon"))
+    kx = KM_PER_DEG * np.cos(np.radians(lat0))
+    xy = lambda lat, lon: ((lon - lon0) * kx, (lat - lat0) * KM_PER_DEG)
+    # p = [logit v0, x, y per found source, then per window: log s, logit b, (log R, logit a) per found, (x, y, log R, logit a) per other]
+    p0, lo, hi, scale, parts = [], [], [], [], []
+
+    def add(vals, low, high, sc):
+        for a, b in zip((p0, lo, hi, scale), (vals, low, high, sc)):
+            a.extend(b)
+        return len(p0) - len(vals)
+
+    reach = lambda s: add([np.log(s["rp_km"]), _logit(s["strength"])], [np.log(20), -3], [np.log(MAX_RP_KM), 6], [1, 1])
+    place = lambda s: add(xy(s["lat"], s["lon"]), [-np.inf] * 2, [np.inf] * 2, [50, 50])
+    add([-1.0], [-5], [5], [1])
+    at = [place(f) for f in found]
+    for w, d in enumerate(data):
+        left, terms = list(windows[w]), []
+        edge = None
+        for i, f in enumerate(found):
+            if w in f["windows"]:
+                s = min(left, key=lambda s: ground_km(f["lat"], f["lon"], s["lat"], s["lon"]))
+                left.remove(s)
+                edge = add([np.log(10), -4.0], [np.log(MIN_S_KM), -8], [np.log(60), 0], [1, 1]) if edge is None else edge
+                terms.append((at[i], reach(s)))
+        if not terms:
+            continue
+        terms += [(place(s), reach(s)) for s in left]
+        lat, lon = d.to_latlon(d.x, d.y)
+        seen = np.array([c in cover for c in cells(lat, lon)], float)
+        parts.append((edge, terms, *xy(lat, lon), horizon_km(JAMMER_H_M, d.alt_m), seen, d.affected, d.aircraft))
+    lo, hi = np.array(lo, float), np.array(hi, float)
+    ids = np.unique(np.concatenate([q[-1] for q in parts]))
+    fold = np.random.default_rng(0).permutation(len(ids)) % FOLDS
+    folds = [fold[np.searchsorted(ids, q[-1])] for q in parts]
+
+    def fit(start, k=None):
+        use = [(q[0], q[1], *(a[f != k] for a in q[2:7])) for q, f in zip(parts, folds)]
+
+        def both(p):
+            rs, js = [], []
+            v0 = _sig(p[0])
+            for e, terms, x, y, hor, seen, aff in use:
+                s, jac = np.exp(p[e]), np.zeros((len(x), len(p)))
+                clear, bg = np.full(len(x), 1 - _sig(p[e + 1])), _sig(p[e + 1])  # probability of no jamming
+                slopes = []
+                for c, r in terms:
+                    dx, dy, rp, a = x - p[c], y - p[c + 1], np.exp(p[r]), _sig(p[r + 1])
+                    dist = np.hypot(dx, dy) + 1e-6
+                    z = (np.minimum(hor, rp) - dist) / s
+                    g = _sig(z)
+                    one = 1 - a * g
+                    clear *= one
+                    slopes.append((c, r, a * g * (1 - g) / one, dx / dist / s, dy / dist / s, (rp < hor) * rp / s, z, g * a * (1 - a) / one))
+                jac[:, e + 1] = bg * clear
+                for c, r, u, ux, uy, ur, z, ua in slopes:  # d(probability of jamming)
+                    u, ua = u * clear, ua * clear
+                    jac[:, c] += u * ux
+                    jac[:, c + 1] += u * uy
+                    jac[:, r] += u * ur
+                    jac[:, r + 1] += ua
+                    jac[:, e] -= u * z
+                v = v0 + (1 - v0) * seen
+                den = clear + (1 - clear) * v
+                jac *= (v / den ** 2)[:, None]
+                jac[:, 0] = (1 - clear) * clear / den ** 2 * (1 - seen) * v0 * (1 - v0)
+                rs.append((1 - clear) * v / den - aff)
+                js.append(jac)
+            return np.concatenate(rs), np.concatenate(js)
+
+        last = {}
+
+        def res(p):
+            last["p"], (r, last["j"]) = p.copy(), both(p)
+            return r
+
+        jac = lambda p: last["j"] if np.array_equal(last["p"], p) else both(p)[1]
+        return least_squares(res, np.clip(start, lo + 1e-6, hi - 1e-6), jac=jac, bounds=(lo, hi), x_scale=scale, max_nfev=60).x
+
+    best = fit(np.array(p0, float))
+    jack = np.array([fit(best, k) for k in range(FOLDS)])
+    out = []
+    for f, c in zip(found, at):
+        dev = jack[:, c:c + 2] - jack[:, c:c + 2].mean(0)
+        spread = max(ellipse((FOLDS - 1) / FOLDS * dev.T @ dev)[0], f["r95_km"])
+        out.append({**f, "lat": float(lat0 + best[c + 1] / KM_PER_DEG), "lon": float(lon0 + best[c] / kx), "r95_km": float(np.hypot(R95_SCALE * spread, R95_FLOOR_KM))})
+    return out
+
+
+def day_sources(pts, kept, bbox, t0, cover):
     """(sources, per-window estimates) for the day starting at Unix time t0.
 
     Only jamming events count as affected. Points of other kept events are left out: spoofed positions
-    are false, and unknown ones are evidence neither way.
+    are false, and unknown ones are evidence neither way. cover: mlat_cover() of the day.
     """
     other = kept.filter(pc.not_equal(kept.column("label"), "jamming"))
     skip = set(zip(other.column("icao").to_pylist(), other.column("event_no").to_pylist()))
     if skip:
         pts = pts.filter(pa.array([k not in skip for k in zip(pts.column("icao").to_pylist(), pts.column("event_no").to_pylist())]))
-    windows = []
+    windows, data = [], []
     for w in range(24 // WINDOW_H):
         a = t0 + w * WINDOW_H * 3600
         ts = pts.column("ts").to_numpy()
         sub = pts.filter((ts >= a) & (ts < a + WINDOW_H * 3600))
         d = prepare(sub, kept, a, a + WINDOW_H * 3600)
+        data.append(d)
         windows.append(find_sources(d, bbox) if d is not None else [])
-    return link([[s for s in ss if good(s, bbox)] for ss in windows]), windows
+    found = refine(link([[s for s in ss if good(s, bbox)] for ss in windows]), windows, data, cover)
+    return [s for s in found if bbox[0] <= s["lat"] <= bbox[1] and bbox[2] <= s["lon"] <= bbox[3]], windows
 
 
 def main():
@@ -205,7 +328,7 @@ def main():
     mlat = mlat_file(a.parquet)
     events = corroborate(detect(a.parquet, mlat))
     t0 = dt.datetime.fromisoformat(day).replace(tzinfo=dt.timezone.utc).timestamp()
-    found, windows = day_sources(points(a.parquet, mlat), events.filter(events.column("kept")), REGIONS[region], t0)
+    found, windows = day_sources(points(a.parquet, mlat), events.filter(events.column("kept")), REGIONS[region], t0, mlat_cover(a.parquet, mlat))
     out = Path("data/sources") / region / f"{day}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"region": region, "day": day, "sources": found, "windows": windows}, indent=1),
