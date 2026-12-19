@@ -2,6 +2,12 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-18: New look for the map page
+- Three color palettes with a switch (Lagoon, Copper, Glacier). The accent color is used for jammers only.
+- Days are marks on a ruler, with a dot on days that have jammer estimates; B612 type; a simpler basemap.
+- A signal ring spreads from each jammer to its uncertainty circle (anime.js; off when reduced motion is set).
+- Fixed: changing region and then day quickly left the map on the old region.
+
 ## 2026-12-18: Faster, clearer map page
 - Speed: hexagons are built in a worker (`site/worker.js`) and read inside MapLibre's own worker (`site/map-worker.js`), so switching day or kind no longer freezes the page; drawing is capped at 2x pixel density.
 - Readability: numbered jammer markers and a list to zoom to them, fainter hexagons under the place names, one English label per place, a button to the latest day with jammers, previous and next day buttons, and a bottom sheet on phones.

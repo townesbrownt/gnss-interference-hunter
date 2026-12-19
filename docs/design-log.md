@@ -194,3 +194,8 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Decision: build polygons in a worker and hand MapLibre a blob address. MapLibre fetches blob addresses on the main thread, so `site/map-worker.js` registers a small protocol inside its workers to avoid that. Changing the kind now only changes the colors.
 - Rejected: pre-made vector tiles (fastest at large scale, but many files per day in git); shipping polygons instead of cell ids (several times larger downloads); merging cells into larger ones when zoomed out (hides the 36 km² resolution the method reports).
 - Jammers: markers sit at the middle of the published res-5 cell, and the "About 40 km N of ..." text is computed in the browser from that same point, so nothing more precise than the policy is shown.
+
+## 2026-12-18: Palettes and motion on the map page
+- Decision: use Townes's saved palettes with one meaning per role on page and map: background = sea, surface = land and panel, primary = GPS trouble, accent = jammers. Lagoon is the default.
+- B612 was designed for cockpit displays, which fits aircraft data. Motion is limited to one ring per jammer that grows to the real uncertainty circle.
+- Rejected: affectUI components (they need React; this page is plain HTML), a separate legend color scale (it would break the role rule).
