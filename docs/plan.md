@@ -28,6 +28,10 @@ Each phase is small enough to finish in one session and ends with a check-in wit
 ## Publishing policy
 Daily areas require three aircraft, H3 resolution 6 and one full UTC day after the data day. Baltic source estimates require H3 resolution 5, seven full UTC days and uncertainty rounded up in 5 km increments. See the design log.
 
+## Post-M5 · Atlas navigation
+
+Completed December 20. Measure drag and wheel frame intervals, test zoom-out after a pause and check exact reset. Next field check is sustained movement across cache edges on a physical phone.
+
 ## Rules that apply to every phase
 - Record design decisions in `docs/design-log.md`, changes in `CHANGELOG.md`.
 - No README number without a script that produces it.

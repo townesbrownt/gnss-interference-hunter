@@ -258,3 +258,14 @@ node scripts/bench_coverage.mjs baltic 2026-12-17
 - For 17,268 published cells the benchmark checked 882 queries against direct scans. It covers cutoffs 3 through 100, three event filters and three modes. On this run the scans took 16.04 ms per set and indexed counters took 0.0171 ms after a 1.27 ms build. Including that build gives about 12.4 times faster for the full set. These are timings for new counters on packed counts, excluding data transfer, geometry and rendering. They say nothing about total page speed.
 - Small sample tests enumerate every pair of affected counts for 3 to 16 aircraft on each date and check possible single-aircraft relabelings. Check sensitivity is a deterministic stress test. The two dates can cover different fleets or routes and need not be consecutive. There is no causal attribution or calibration claim.
 - A local Chrome test switched all 25 region-days through the December 18 public refresh without remote requests and exercised the 320, 390 and 1,280 pixel layouts. Separate checks rendered the online street layer, switched regions and verified the return to the atlas when tile access was blocked. Only policy-compliant public grid files were used for browser checks. The export gate, region restrictions and delays are unchanged.
+
+## Atlas navigation · December 20
+
+Serve `site/` over HTTP and run `node scripts/bench_pan.mjs BASE_URL TOOLKIT_DIRECTORY` with Chrome installed and playwright-core in that directory. Use the same script against fe0a078 and the revised site with the December 18 Baltic export. The script drives synthetic mouse and wheel events in headless Chrome, discards four warm-up frames and measures 60 animation-frame intervals per gesture. It also checks that dragging and zooming change the canvas and reset restores the original pixels.
+
+| Viewport and pixel ratio | Median drag before / after (ms) | Median wheel before / after (ms) |
+| --- | --- | --- |
+| 1280 × 940 at 1 | 176 / 6.1 | 49 / 6.1 |
+| 390 × 844 at 2 | 163.8 / 6.1 | 34.8 / 6.1 |
+
+One run per layout on this PC. All four revised series had a 6.2 ms 95th percentile. The slower of the two revised nine-step zoom-outs after a pause peaked at 6.5 ms. The main gesture measurements exclude initial loading and the refinement after the gesture. They depend on display scheduling and do not measure physical touch latency, sustained travel beyond the padding, street tiles or speed on a phone.

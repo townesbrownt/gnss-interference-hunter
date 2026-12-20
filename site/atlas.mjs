@@ -96,7 +96,7 @@ function reset() {
   const [west, south, east, north] = boxes[entry.region];
   const lat = (south + north) / 2;
   view = { lon: (west + east) / 2, lat, aspect: Math.cos((lat * Math.PI) / 180), zoom: 1 };
-  redraw();
+  invalidate();
 }
 function projection() {
   const [west, south, east, north] = boxes[entry.region];
@@ -104,20 +104,47 @@ function projection() {
   const x = y * view.aspect;
   return { x, y, ox: width / 2 - view.lon * x, oy: height / 2 + view.lat * y };
 }
+// Keep a padded raster of the expensive geography and observations. During movement
+// only the crop and text change. Limit the backing store on high-DPI displays.
+// Keep the overview for zooming back out after a pause. Reuse one detail
+// surface across all higher scales, allocating its pixels only when needed.
+const overview = document.createElement("canvas");
+const detail = document.createElement("canvas");
+let base = null;
+let raster = null,
+  settle = 0,
+  hover = 0;
 function redraw() {
+  cancelAnimationFrame(hover);
   $("tip").hidden = true;
   if (!raf) raf = requestAnimationFrame(draw);
 }
-function draw() {
-  raf = 0;
-  if (!view || !width || !height) return;
-  const { x, y, ox, oy } = projection(),
+function invalidate() {
+  clearTimeout(settle);
+  settle = 0;
+  raster = base = null;
+  redraw();
+}
+function paintLayer(p, ratio) {
+  const layer = view.zoom === 1 ? overview : detail;
+  const ctx = layer.getContext("2d", { alpha: false, willReadFrequently: true });
+  const padX = Math.min(320, Math.ceil(width * 0.4)),
+    padY = Math.min(260, Math.ceil(height * 0.4));
+  const layerWidth = width + padX * 2,
+    layerHeight = height + padY * 2;
+  const density = Math.min(ratio, Math.sqrt(4000000 / (layerWidth * layerHeight)));
+  const w = Math.ceil(layerWidth * density),
+    h = Math.ceil(layerHeight * density);
+  if (layer.width !== w) layer.width = w;
+  if (layer.height !== h) layer.height = h;
+  const { x, y } = p,
+    ox = p.ox + padX,
+    oy = p.oy + padY,
     X = lon => ox + x * lon,
     Y = lat => oy - y * lat;
-  const ratio = Math.min(devicePixelRatio, 2);
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.setTransform(density, 0, 0, density, 0, 0);
   ctx.fillStyle = "#bcd8d0";
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(0, 0, layerWidth, layerHeight);
   ctx.save();
   ctx.transform(x / 1000, 0, 0, -y / 1000, ox, oy);
   ctx.fillStyle = "#f1ecd9";
@@ -131,11 +158,11 @@ function draw() {
   ctx.beginPath();
   for (let i = -30; i < 95; i += step) {
     ctx.moveTo(X(i), 0);
-    ctx.lineTo(X(i), height);
+    ctx.lineTo(X(i), layerHeight);
   }
   for (let i = 0; i < 80; i += step) {
     ctx.moveTo(0, Y(i));
-    ctx.lineTo(width, Y(i));
+    ctx.lineTo(layerWidth, Y(i));
   }
   ctx.lineWidth = 0.65;
   ctx.strokeStyle = "#36584c50";
@@ -150,7 +177,7 @@ function draw() {
       both = compare(),
       strict = stress(),
       scale = both ? deltaScale : dayScale;
-    const paths = scale.map(() => new Path2D());
+    const paths = scale.map(() => []);
     for (let z = 0; z < o.length - 1; z++) {
       const i = z * STRIDE;
       if (!eligible(c, i, cutoff, both)) continue;
@@ -158,7 +185,7 @@ function draw() {
         px = X(v[start]),
         py = Y(v[start + 1]),
         margin = y * 0.15;
-      if (px < -margin || px > width + margin || py < -margin || py > height + margin) continue;
+      if (px < -margin || px > layerWidth + margin || py < -margin || py > layerHeight + margin) continue;
       const f = strict && !survives(c, i, k) ? 0 : share(c, i, k, both);
       const bin = both
         ? f <= -0.1 + 1e-12
@@ -181,18 +208,25 @@ function draw() {
                 : f < 0.6
                   ? 4
                   : 5;
-      const path = paths[bin];
+      // Bound fill complexity even when thousands of neighboring cells share a color.
+      const group = paths[bin];
+      if (!group.length || group.at(-1).size === 64) group.push({ path: new Path2D(), size: 0 });
+      const batch = group.at(-1);
+      batch.size++;
+      const path = batch.path;
       path.moveTo(px, py);
       for (let j = start + 2; j < o[z + 1]; j += 2) path.lineTo(X(v[j]), Y(v[j + 1]));
       path.closePath();
     }
-    paths.forEach((path, i) => {
-      ctx.fillStyle = scale[i][1];
-      ctx.fill(path);
-      if (view.zoom > 3) {
-        ctx.strokeStyle = "#f4efe280";
-        ctx.lineWidth = 0.6;
-        ctx.stroke(path);
+    paths.forEach((group, i) => {
+      for (const { path } of group) {
+        ctx.fillStyle = scale[i][1];
+        ctx.fill(path);
+        if (view.zoom > 3) {
+          ctx.strokeStyle = "#f4efe280";
+          ctx.lineWidth = 0.6;
+          ctx.stroke(path);
+        }
       }
     });
     if ($("rings").checked && grid.sources) {
@@ -215,6 +249,40 @@ function draw() {
       ctx.restore();
     }
   }
+  return { layer, y, ox, oy, density, w, h, step };
+}
+
+function crop(p, r) {
+  const scale = (r.density * r.y) / p.y;
+  const left = r.ox * r.density - p.ox * scale,
+    top = r.oy * r.density - p.oy * scale;
+  const w = width * scale,
+    h = height * scale;
+  if (left < 0 || top < 0 || left + w > r.w || top + h > r.h) return null;
+  return { left, top, w, h };
+}
+
+function draw() {
+  raf = 0;
+  if (!view || !width || !height) return;
+  const p = projection(),
+    { x, y, ox, oy } = p,
+    X = lon => ox + x * lon,
+    Y = lat => oy - y * lat;
+  const ratio = Math.min(devicePixelRatio, 2);
+  let src = raster && crop(p, raster);
+  if (!src && base && settle) {
+    src = crop(p, base);
+    if (src) raster = base;
+  }
+  if (!src) {
+    raster = paintLayer(p, ratio);
+    if (view.zoom === 1) base = raster;
+    src = crop(p, raster);
+  }
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.drawImage(raster.layer, src.left, src.top, src.w, src.h, 0, 0, width, height);
+  const step = raster.step;
   ctx.font = "bold 12px Arial";
   ctx.lineWidth = 3;
   ctx.lineJoin = "round";
@@ -313,7 +381,7 @@ function update() {
   $("sources").hidden = !grid.sources?.length || both;
   if (both) $("rings").checked = false;
   message(n ? "" : "No cells meet this minimum");
-  redraw();
+  invalidate();
 }
 function days(region) {
   return index.filter(e => e.region === region);
@@ -349,7 +417,7 @@ function choose(e) {
   $("scale").replaceChildren();
   $("scaleTitle").textContent = "";
   if (newRegion) reset();
-  else redraw();
+  else invalidate();
   message("Loading observations…");
   const job = (worker = new Worker("atlas-worker.js"));
   const fail = () => {
@@ -386,6 +454,15 @@ function zoom(factor, px = width / 2, py = height / 2) {
   if (!view) return;
   const old = view.zoom;
   view.zoom = Math.min(16, Math.max(1, old * factor));
+  if (view.zoom === old) return;
+  clearTimeout(settle);
+  settle = setTimeout(() => {
+    settle = 0;
+    if (raster && raster.y !== projection().y) {
+      raster = view.zoom === 1 ? base : null;
+      redraw();
+    }
+  }, 130);
   const change = 1 - view.zoom / old;
   move((px - width / 2) * change, (py - height / 2) * change);
 }
@@ -394,17 +471,23 @@ $("minus").onclick = () => zoom(1 / 1.6);
 $("home").onclick = () => entry && reset();
 canvas.onwheel = e => {
   e.preventDefault();
-  zoom(e.deltaY < 0 ? 1.25 : 0.8, e.offsetX, e.offsetY);
+  const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? height : 1);
+  zoom(1.25 ** Math.max(-1, Math.min(1, -pixels / (e.ctrlKey ? 20 : 90))), e.offsetX, e.offsetY);
 };
 canvas.onpointerdown = e => {
   if (!e.isPrimary) return;
+  cancelAnimationFrame(hover);
   canvas.setPointerCapture(e.pointerId);
   drag = { x: e.offsetX, y: e.offsetY, moved: false };
 };
 canvas.onpointermove = e => {
   if (!e.isPrimary) return;
   if (!drag) {
-    if (e.pointerType === "mouse") inspect(e.offsetX, e.offsetY);
+    if (e.pointerType === "mouse") {
+      const { offsetX, offsetY } = e;
+      cancelAnimationFrame(hover);
+      hover = requestAnimationFrame(() => inspect(offsetX, offsetY));
+    }
     return;
   }
   const dx = e.offsetX - drag.x,
@@ -423,6 +506,7 @@ canvas.onpointercancel = () => {
   drag = null;
 };
 canvas.onpointerleave = e => {
+  cancelAnimationFrame(hover);
   if (e.pointerType === "mouse" && !drag) $("tip").hidden = true;
 };
 canvas.onkeydown = e => {
@@ -450,14 +534,14 @@ new ResizeObserver(() => {
   const ratio = Math.min(devicePixelRatio, 2);
   canvas.width = Math.round(width * ratio);
   canvas.height = Math.round(height * ratio);
-  redraw();
+  invalidate();
 }).observe(canvas);
 $("support").oninput = $("kind").onchange = $("stress").onchange = update;
 $("compare").onchange = () => {
   wantComparison = compare();
   update();
 };
-$("rings").onchange = redraw;
+$("rings").onchange = invalidate;
 $("region").onchange = () => {
   const list = days($("region").value);
   choose(list.find(e => e.day === entry.day) || list[0]);

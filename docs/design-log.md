@@ -226,3 +226,9 @@ The graphic system uses a ruled paper layout, an original orbit illustration, Ar
 ## 2026-12-20 · Group visits before counting flights
 
 The previous grid built a Python string per observation and joined the same events twice. Keep H3 identifiers as unsigned integers until the final groups, preserving the original coordinate precision. Collapse each aircraft's visits to one row per cell and UTC hour, retaining separate flags for any kept event, jamming and spoofing. Unknown events contribute only to the first flag. A daily count still needs distinct aircraft because the same plane can visit in several hours. Adding the hourly totals would double count it. A private temporary table trades bounded DuckDB workspace for one join. Both grids were compared with the former method on a full local day and on small cases spanning multiple hours and midnight.
+
+## 2026-12-20 · Avoid redrawing the whole atlas during movement
+
+The worker already unpacked the cells. Redrawing thousands of polygons for each pointer move still occupied the browser. Keep a padded overview and one close-up, each targeting at most four million pixels before rounding (about 16 MB of RGBA pixels each). Move the crop while placing labels and looking up cells against the current projection. Small batches of 64 cells limit the complexity of individual fills. A single close-up alone caused stalls when zooming out again after a pause.
+
+A scaled map can look soft until 130 ms of wheel inactivity. Then rebuild at the current scale. Rebuild immediately when the crop would expose blank edges. Changes to data, display options or dimensions discard both views. A long drag can still pay for another paint. Keeping every zoom level would use more memory on phones. Removing cells or substituting coarser counts would change what the overview conveys. The publication gate and detailed street view are unchanged.
