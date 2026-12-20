@@ -1,5 +1,13 @@
 # GNSS Interference Hunter
 
+**In some parts of the world, aircraft lose GPS every day because someone is drowning out the signal or faking it. This project shows where that happens, and estimates where it is coming from.**
+
+Airliners constantly broadcast where they are, and anyone can listen. When many of them lose their way in the same patch of sky, that is a clue. GNSS Interference Hunter collects those clues from thousands of flights, turns them into a map anyone can read and, around the Baltic Sea, works backwards to the likely source. It needs no special equipment or secret data, it updates itself every day, and it is open about how sure it is.
+
+**[See the live map](https://townesbrownt.github.io/gnss-interference-hunter/)**
+
+## In technical terms
+
 Open pipeline that detects GNSS jamming and spoofing from public ADS-B aircraft data, estimates where interference sources are with honest uncertainty, and publishes a daily map. Plan and status: `docs/plan.md`; changes: `CHANGELOG.md`; decisions and reasons: `docs/design-log.md`.
 
 **Map:** https://townesbrownt.github.io/gnss-interference-hunter/ (Baltic, Black Sea, Eastern Mediterranean, Middle East; updated daily, at least 1 day late).

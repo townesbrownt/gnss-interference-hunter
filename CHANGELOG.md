@@ -2,6 +2,9 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-19: Plain-language introduction
+- README opens with a short, non-technical pitch; the technical summary follows it.
+
 ## 2026-12-19: Fixes from a second review
 - `sources.locate`: joining two groups can no longer delete a correct jammer, and groups that share a window are joined when they land within 20 km. No published position changed.
 - README: old-method rows removed, recall added. Clip replaced.
