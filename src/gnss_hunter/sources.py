@@ -48,6 +48,7 @@ MIN_STRENGTH = 0.3  # share of aircraft affected well inside the source's reach
 MAX_R95_KM = 50.0
 MIN_WINDOWS = 2
 DISPUTE_KM = 150.0  # a window without this source that points this close may mean the same jammer: the radius must reach it
+TWIN_KM = 20.0  # fitted positions this close are one jammer, even if one window saw two
 LINK_KM = 50.0  # estimates from different windows closer than this are the same source
 COVER_DEG = 0.5  # cell size of the MLAT coverage map
 R95_SCALE, R95_FLOOR_KM = 1.5, 20.0  # final radius = hypot(scale * spread, floor); learned on synthetic days (docs/validation.md)
@@ -304,24 +305,28 @@ def refine(found, windows, data, cover):
 def locate(windows, data, bbox, cover):
     """link, then refine; joins two groups that turn out to be one jammer, drops fits that ran away, and widens
     the radius where another window disagrees."""
+    km = lambda a, b: float(ground_km(a["lat"], a["lon"], b["lat"], b["lon"]))
     found = link([[s for s in ss if good(s, bbox)] for ss in windows])
+    origin = [[f] for f in found]  # the linked groups behind each source
     while True:
         fine = refine(found, windows, data, cover)
-        twins = [(i, j) for i in range(len(fine)) for j in range(i) if not set(fine[i]["windows"]) & set(fine[j]["windows"])
-                 and ground_km(fine[i]["lat"], fine[i]["lon"], fine[j]["lat"], fine[j]["lon"]) <= LINK_KM]
+        # two groups seen in the same window may be two real neighbours, so those must land much closer to count as one
+        twins = [(i, j) for i in range(len(fine)) for j in range(i)
+                 if km(fine[i], fine[j]) <= (TWIN_KM if set(fine[i]["windows"]) & set(fine[j]["windows"]) else LINK_KM)]
         if not twins:
             break
-        a, b = (found[k] for k in twins[0])
-        apart = float(ground_km(a["lat"], a["lon"], b["lat"], b["lon"]))
-        found = [f for f in found if f is not a and f is not b] + [dict(
-            lat=(a["lat"] + b["lat"]) / 2, lon=(a["lon"] + b["lon"]) / 2, windows=sorted(a["windows"] + b["windows"]),
-            n_aircraft=max(a["n_aircraft"], b["n_aircraft"]), r95_km=max(a["r95_km"], b["r95_km"]) + apart / 2)]
-    out = [s for s, f in zip(fine, found) if ground_km(s["lat"], s["lon"], f["lat"], f["lon"]) <= LINK_KM
-            and bbox[0] <= s["lat"] <= bbox[1] and bbox[2] <= s["lon"] <= bbox[3]]
+        i, j = twins[0]
+        a, b = found[i], found[j]
+        joined = dict(lat=(a["lat"] + b["lat"]) / 2, lon=(a["lon"] + b["lon"]) / 2, windows=sorted(set(a["windows"]) | set(b["windows"])),
+                      n_aircraft=max(a["n_aircraft"], b["n_aircraft"]), r95_km=max(a["r95_km"], b["r95_km"]) + km(a, b) / 2)
+        rest = [k for k in range(len(found)) if k not in (i, j)]
+        found, origin = [found[k] for k in rest] + [joined], [origin[k] for k in rest] + [origin[i] + origin[j]]
+    out = [s for s, o in zip(fine, origin) if min(km(s, f) for f in o) <= LINK_KM
+           and bbox[0] <= s["lat"] <= bbox[1] and bbox[2] <= s["lon"] <= bbox[3]]
     for w, ss in enumerate(windows):
         for e in ss:
             if out and good(e, bbox):
-                far, s = min(((float(ground_km(s["lat"], s["lon"], e["lat"], e["lon"])), s) for s in out), key=lambda t: t[0])
+                far, s = min(((km(s, e), s) for s in out), key=lambda t: t[0])
                 if w not in s["windows"] and far <= DISPUTE_KM:
                     s["r95_km"] = max(s["r95_km"], far)
     return out

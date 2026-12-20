@@ -92,3 +92,20 @@ def test_a_window_that_disagrees_widens_the_radius():
     windows = [[guess(*truth)], [guess(*truth)], [guess(56.0, 22.6)]]  # 100 km east
     out = locate(windows, data, BOX, set())
     assert len(out) == 1 and 95 < out[0]["r95_km"] < 105
+
+
+def test_a_second_group_that_started_far_off_does_not_delete_the_jammer():
+    data = [traffic([(56.0, 21.0, 150)], seed=s) for s in range(4)]
+    windows = [[guess(56.0, 21.0)]] * 2 + [[guess(56.0, 22.93)]] * 2  # 120 km east
+    out = locate(windows, data, BOX, set())
+    assert len(out) == 1 and ground_km(56.0, 21.0, out[0]["lat"], out[0]["lon"]) < 4
+
+
+def test_groups_that_share_a_window():
+    """One jammer is reported once; two real ones 45 km apart stay two."""
+    west, east = guess(56.0, 20.6), guess(56.0, 21.56)
+    one = locate([[west], [west, east], [east]], [traffic([(56.0, 21.0, 150)], seed=s) for s in range(3)], BOX, set())
+    assert len(one) == 1 and one[0]["windows"] == [0, 1, 2]
+    two = [(56.0, 20.6, 130), (56.0, 21.325, 130)]
+    both = [guess(la, lo) for la, lo, _ in two]
+    assert len(locate([both] * 3, [traffic(two, seed=s) for s in range(3)], BOX, set())) == 2

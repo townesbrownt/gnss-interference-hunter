@@ -233,8 +233,10 @@ uv run python scripts/sources_eval.py 2026-12-15 40 21 baltic                   
 
 Corner rows count sources in the corner only. Errors are for sources within 50 km of a jammer. No jammer was reported twice in any test.
 
+- **Recall did not change.** Findable jammers found, new / old, in table order: 0.85 / 0.85 of 26, 0.55 / 0.53 of 49, 0.86 / 0.86 of 14, 0.46 / 0.50 of 50, 0.63 / 0.61 of 49, 0.83 / 0.83 of 18. The new method places jammers better; it does not find more of them.
 - **How independent the rows are.** The radius rule, 1.5 times the spread combined with a 20 km floor, was set on seeds 5 and 4 with a prototype. Seeds 11, 12 and 21 had been looked at by then; seed 22 had not. Each row rests on 17-32 sources.
-- **When windows disagree, the small circle fails.** Before the last change, sources that another window placed 50-150 km away had the jammer inside the radius in 2 of 4 cases. The radius now reaches that other estimate. In the repeat it held 3 of the 4; the fourth was a false source. Four cases are too few to calibrate this.
+- **When windows disagree, the small circle fails.** Before the last change, sources that another window placed 50-150 km away had the jammer inside the radius in 2 of 4 cases. The radius now reaches that other estimate. In the repeat it held 3 of the 4; the fourth was a false source. Four cases are too few to calibrate this. They came from seeds 4, 11 and 12, so the radius column of those rows is not held out for this rule.
+- **Fixed after a second review, with no effect on any figure here.** Joining two groups could delete a correct source if one had started over 100 km off, and groups sharing a window were never joined. All six runs were repeated after the fix.
 - **Still optimistic.** Planted jammers fit the model's shape (one fixed ground transmitter each). Moving or grouped transmitters are not tested.
 
 **Real data.** 2026-12-10 gives the same three sources. The two around Kaliningrad now have published radii of 50 and 55 km (80 and 85 before). The one near St Petersburg is seen in two windows, and the other two windows point about 70 and 130 km away, so its radius grows from 75 to 135 km. 2026-12-11, estimated separately, also gives a source near Kaliningrad (40 km from one of the 2026-12-10 cells with the old method), and none near St Petersburg.

@@ -2,6 +2,10 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-19: Fixes from a second review
+- `sources.locate`: joining two groups can no longer delete a correct jammer, and groups that share a window are joined when they land within 20 km. No published position changed.
+- README: old-method rows removed, recall added. Clip replaced.
+
 ## 2026-12-19: More accurate jammer locations
 - `sources.refine` fits one position per jammer to the whole day instead of averaging 6-hour windows, and allows for jammed aircraft that vanish where there is no MLAT. Typical error in unseen corner tests: 18.4 to 9.6 km and 12.9 to 9.1 km (`docs/validation.md`).
 - New radius: smaller where the windows agree, wider where another window points elsewhere. 2026-12-10: Kaliningrad 80 and 85 km become 50 and 55 km, St Petersburg 75 km becomes 135 km.

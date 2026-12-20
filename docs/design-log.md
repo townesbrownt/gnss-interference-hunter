@@ -203,6 +203,6 @@ One entry per decision: date, decision, why, alternatives rejected.
 ## 2026-12-19: Fitting jammer positions to the whole day
 - Decision: windows still decide WHETHER a source exists (two must agree). `refine` then decides WHERE, with one position for all its windows. Range, strength, edge and background stay free per window.
 - Decision: model the missing data. A jammed aircraft without MLAT disappears, so a cell with only healthy aircraft is weak evidence there. This helped most in the corner, where MLAT ends.
-- Two groups that land within 50 km after the fit are joined; a fit that moves over 50 km is dropped; a window that disagrees widens the radius. A fresh review found the first two cases and a projection error that let a distant source shift another.
+- Two groups that land within 50 km after the fit are joined (within 20 km if one window saw both, since those may be two real neighbours); a fit that moves over 50 km is dropped; a window that disagrees widens the radius. A fresh review found the first two cases and a projection error that let a distant source shift another.
 - Rejected after testing: fitting the jammer's height (worse), one edge width per jammer (no gain), weighting points by variance (no gain).
 - Not done: combining several days. It would add the most evidence, but needs more days kept on the PC or in the workflow.

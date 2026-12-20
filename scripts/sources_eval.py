@@ -119,6 +119,16 @@ def contested(truth, found, windows):
     return [(nearest(found[i], truth), found[i]["r95_km"]) for i in odd]
 
 
+def paired(truth, found):
+    """For each jammer: does it get its own reported source within MATCH_KM?"""
+    got = [False] * len(truth)
+    if truth and found:
+        dist = np.array([[ground_km(s["lat"], s["lon"], a, b) for s in found] for a, b, _ in truth])
+        for i, m in zip(*linear_sum_assignment(np.minimum(dist, MATCH_KM + 1))):
+            got[i] = bool(dist[i, m] <= MATCH_KM)
+    return got
+
+
 def report(name, rows):
     """rows: (distance to nearest jammer, r95)."""
     d, r = (np.array([x[i] for x in rows]) for i in (0, 1))
@@ -142,25 +152,23 @@ if __name__ == "__main__":
     jobs = [(day, regions[(k // 4) % len(regions)], k, seed, area) for k in range(n)]
     with ProcessPoolExecutor(min(4, default_workers())) as pool:
         res = list(pool.map(trial, jobs))
-    final, single, plain, hit, findable, all_j, extra = [], [], [], 0, 0, 0, 0
+    final, single, plain, hit, findable, all_j, extra, old_hit = [], [], [], 0, 0, 0, 0, 0
     for region, k, truth, found, windows in res:
         e = [(nearest(s, truth), s["r95_km"]) for s in found]
         final += [(k, *x) for x in e]
         single += [(k, nearest(s, truth), s["r95_km"]) for w in windows for s in w if sources.good(s, REGIONS[region])]
-        got = [False] * len(truth)
-        if truth and found:
-            dist = np.array([[ground_km(s["lat"], s["lon"], a, b) for s in found] for a, b, _ in truth])
-            for i, m in zip(*linear_sum_assignment(np.minimum(dist, MATCH_KM + 1))):
-                got[i] = dist[i, m] <= MATCH_KM
-            extra += int((dist.min(0) <= MATCH_KM).sum()) - sum(got)
-        plain += [(nearest(s, truth), 2.6 * s["r95_km"]) for s in sources.link([[s for s in w if sources.good(s, REGIONS[region])] for w in windows])
+        got = paired(truth, found)
+        extra += sum(nearest(s, truth) <= MATCH_KM for s in found) - sum(got)
+        old = sources.link([[s for s in w if sources.good(s, REGIONS[region])] for w in windows])
+        old_hit += sum(g and f for g, (*_, f) in zip(paired(truth, old), truth))
+        plain += [(nearest(s, truth), 2.6 * s["r95_km"]) for s in old
                   if not area or (area[0] - 1 <= s["lat"] <= area[1] + 1 and area[2] - 1 <= s["lon"] <= area[3] + 1)]
         all_j += len(truth)
         findable += sum(f for *_, f in truth)
         hit += sum(g and f for g, (*_, f) in zip(got, truth))
         print(f"trial {k} {region}: {len(truth)} jammers ({sum(f for *_, f in truth)} findable), found {len(found)}: "
               + ", ".join(f"err {d:.0f} km (r95 {r:.0f})" for d, r in e))
-    print(f"\n{n} trials, {all_j} jammers, {findable} findable: recall {hit / max(findable, 1):.2f}, {extra} extra")
+    print(f"\n{n} trials, {all_j} jammers, {findable} findable: recall {hit / max(findable, 1):.2f} (plain {old_hit / max(findable, 1):.2f}), {extra} extra")
     if area:
         near = [(nearest(s, truth), s["r95_km"]) for _, _, truth, found, _ in res for s in found
                 if area[0] - 1 <= s["lat"] <= area[1] + 1 and area[2] - 1 <= s["lon"] <= area[3] + 1]
