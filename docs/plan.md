@@ -32,6 +32,10 @@ Daily areas require three aircraft, H3 resolution 6 and one full UTC day after t
 
 Completed December 20. Measure drag and wheel frame intervals, test zoom-out after a pause and check exact reset. Next field check is sustained movement across cache edges on a physical phone.
 
+## Post-M5 · Predictive rendering
+
+Completed December 20. Share one renderer between the synchronous path and a predictive worker. Measure time across cache edges and verify the fallback. Physical phones and memory pressure remain field checks.
+
 ## Rules that apply to every phase
 - Record design decisions in `docs/design-log.md`, changes in `CHANGELOG.md`.
 - No README number without a script that produces it.

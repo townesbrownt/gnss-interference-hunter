@@ -2,6 +2,10 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-20 · Predictive rendering
+
+- Prepare one overlapping view in a background worker during long drags. Added a long-distance pointer benchmark with direction reversals, comparison toggles and date changes.
+
 ## 2026-12-20 · Atlas navigation
 
 - Pan a cached map and refine the geometry after zooming. Keep labels and hit testing tied to the current view. Scale wheel movement for trackpads and add a browser gesture benchmark.

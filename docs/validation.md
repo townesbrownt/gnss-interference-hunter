@@ -269,3 +269,9 @@ Serve `site/` over HTTP and run `node scripts/bench_pan.mjs BASE_URL TOOLKIT_DIR
 | 390 × 844 at 2 | 163.8 / 6.1 | 34.8 / 6.1 |
 
 One run per layout on this PC. All four revised series had a 6.2 ms 95th percentile. The slower of the two revised nine-step zoom-outs after a pause peaked at 6.5 ms. The main gesture measurements exclude initial loading and the refinement after the gesture. They depend on display scheduling and do not measure physical touch latency, sustained travel beyond the padding, street tiles or speed on a phone.
+
+## Long drags across cached borders · December 20
+
+Run `node scripts/bench_travel.mjs BASE_URL TOOLKIT_DIRECTORY` against the served site with playwright-core and Chrome. At 1280 × 940 the script zooms five steps into the December 18 Baltic grid, captures a pointer and makes five 38-step movements with reversals. It alternates which path goes first over three pairs. Hiding OffscreenCanvas selects the synchronous fallback. The benchmark counts distinct predicted images drawn and checks sampled pixels against a redraw, reset, switching comparisons and jumping past the previous view after a date change.
+
+In local headless Chrome the fallback exceeded the 60 Hz frame budget in 24 of 597 animation intervals. Prediction exceeded it in 3 of 574. Intervals over 25 ms went from 18 to zero. The worst intervals were 28.6 and 24.3 ms respectively. Each predictive run used nine prepared views. The 95th percentile stayed near 6.2 ms. The benefit was concentrated at the borders. Browser scheduling changes the number of animation intervals during identical pointer paths. This measures one computer and gesture pattern, excluding page load, physical input latency and the detailed street map.

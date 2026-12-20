@@ -1,3 +1,4 @@
+import { coastline, paintLayer, dayScale, deltaScale } from "./render.mjs";
 import { eligible, share, summary, survives, STRIDE } from "./coverage.mjs";
 
 const $ = id => document.getElementById(id),
@@ -45,21 +46,6 @@ const cities = [
   ["Baku", 49.87, 40.41],
   ["Izmir", 27.14, 38.42],
   ["Athens", 23.73, 37.98],
-];
-const dayScale = [
-  ["0%", "#8eb9aa"],
-  [">0–5%", "#047a6b"],
-  ["5–15%", "#e9ae32"],
-  ["15–30%", "#ed642d"],
-  ["30–60%", "#be351e"],
-  ["≥60%", "#66202a"],
-];
-const deltaScale = [
-  ["≤−10", "#175565"],
-  ["Decrease", "#55a7a3"],
-  ["Equal", "#b6bfaf"],
-  ["Increase", "#e78242"],
-  ["≥+10", "#a82c1a"],
 ];
 const date = d =>
   new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", {
@@ -122,134 +108,90 @@ function redraw() {
 function invalidate() {
   clearTimeout(settle);
   settle = 0;
-  raster = base = null;
+  discardPrediction();
+  lastProjection = null;
+  useRaster(null);
+  base = null;
   redraw();
 }
-function paintLayer(p, ratio) {
-  const layer = view.zoom === 1 ? overview : detail;
-  const ctx = layer.getContext("2d", { alpha: false, willReadFrequently: true });
-  const padX = Math.min(320, Math.ceil(width * 0.4)),
-    padY = Math.min(260, Math.ceil(height * 0.4));
-  const layerWidth = width + padX * 2,
-    layerHeight = height + padY * 2;
-  const density = Math.min(ratio, Math.sqrt(4000000 / (layerWidth * layerHeight)));
-  const w = Math.ceil(layerWidth * density),
-    h = Math.ceil(layerHeight * density);
-  if (layer.width !== w) layer.width = w;
-  if (layer.height !== h) layer.height = h;
-  const { x, y } = p,
-    ox = p.ox + padX,
-    oy = p.oy + padY,
-    X = lon => ox + x * lon,
-    Y = lat => oy - y * lat;
-  ctx.setTransform(density, 0, 0, density, 0, 0);
-  ctx.fillStyle = "#bcd8d0";
-  ctx.fillRect(0, 0, layerWidth, layerHeight);
-  ctx.save();
-  ctx.transform(x / 1000, 0, 0, -y / 1000, ox, oy);
-  ctx.fillStyle = "#f1ecd9";
-  ctx.strokeStyle = "#77978a";
-  ctx.lineWidth = 800 / y;
-  ctx.fill(land, "evenodd");
-  ctx.stroke(land);
-  ctx.restore();
+function options(p, ratio) {
+  return {
+    p,
+    ratio,
+    width,
+    height,
+    zoom: view.zoom,
+    k: kind(),
+    cutoff: min(),
+    both: compare(),
+    strict: stress(),
+    rings: $("rings").checked,
+  };
+}
 
-  const step = view.zoom >= 4 ? 1 : 5;
-  ctx.beginPath();
-  for (let i = -30; i < 95; i += step) {
-    ctx.moveTo(X(i), 0);
-    ctx.lineTo(X(i), layerHeight);
+// Bound speculative work to one request and one prepared bitmap. A missed
+// prediction falls back to painting the requested view synchronously.
+let lastProjection,
+  predictor,
+  epoch = 0,
+  busy = false,
+  ready = null;
+function discardPrediction() {
+  epoch++;
+  ready?.layer.close();
+  ready = null;
+}
+function useRaster(next) {
+  if (raster !== next) raster?.layer.close?.();
+  raster = next;
+}
+function stopPredictor() {
+  predictor?.terminate();
+  predictor = null;
+  discardPrediction();
+}
+function startPredictor(polygons) {
+  if (typeof OffscreenCanvas === "undefined") return;
+  try {
+    predictor = new Worker("predict.mjs", { type: "module" });
+    predictor.onerror = e => {
+      e.preventDefault();
+      stopPredictor();
+    };
+    predictor.onmessageerror = stopPredictor;
+    predictor.onmessage = ({ data }) => {
+      busy = false;
+      if (data.epoch !== epoch) data.result.layer.close();
+      else ready = data.result;
+    };
+    predictor.postMessage({ polygons });
+  } catch {
+    stopPredictor();
   }
-  for (let i = 0; i < 80; i += step) {
-    ctx.moveTo(0, Y(i));
-    ctx.lineTo(layerWidth, Y(i));
+}
+function predict(p, ratio) {
+  const last = lastProjection;
+  lastProjection = p;
+  if (!last || last.y !== p.y || !predictor || busy || !grid || settle || p.y !== raster.y) return;
+  const { padX, padY } = raster;
+  const dx = p.ox - (raster.ox - padX),
+    dy = p.oy - (raster.oy - padY);
+  const distance = Math.max(Math.abs(dx) / padX, Math.abs(dy) / padY);
+  // A new crop can put the pointer behind its center. Don't immediately
+  // prepare the way back unless the user is actually reversing direction.
+  if (distance < 0.22 || dx * (p.ox - last.ox) + dy * (p.oy - last.oy) <= 0) return;
+  // Extrapolate the current displacement to just beyond the cached border.
+  // Aim far enough to cross it but leave overlap for turns and reversals.
+  const lead = 1.3 / distance - 1;
+  const target = { ...p, ox: p.ox + Math.round(lead * dx), oy: p.oy + Math.round(lead * dy) };
+  if (ready && crop(target, ready)) return;
+  discardPrediction();
+  busy = true;
+  try {
+    predictor.postMessage({ epoch, options: options(target, ratio) });
+  } catch {
+    stopPredictor();
   }
-  ctx.lineWidth = 0.65;
-  ctx.strokeStyle = "#36584c50";
-  ctx.setLineDash([2, 4]);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  if (grid) {
-    const { vertices: v, offsets: o, counts: c } = grid;
-    const k = kind(),
-      cutoff = min(),
-      both = compare(),
-      strict = stress(),
-      scale = both ? deltaScale : dayScale;
-    const paths = scale.map(() => []);
-    for (let z = 0; z < o.length - 1; z++) {
-      const i = z * STRIDE;
-      if (!eligible(c, i, cutoff, both)) continue;
-      const start = o[z],
-        px = X(v[start]),
-        py = Y(v[start + 1]),
-        margin = y * 0.15;
-      if (px < -margin || px > layerWidth + margin || py < -margin || py > layerHeight + margin) continue;
-      const f = strict && !survives(c, i, k) ? 0 : share(c, i, k, both);
-      const bin = both
-        ? f <= -0.1 + 1e-12
-          ? 0
-          : f < 0
-            ? 1
-            : f === 0
-              ? 2
-              : f < 0.1 - 1e-12
-                ? 3
-                : 4
-        : f === 0
-          ? 0
-          : f < 0.05
-            ? 1
-            : f < 0.15
-              ? 2
-              : f < 0.3
-                ? 3
-                : f < 0.6
-                  ? 4
-                  : 5;
-      // Bound fill complexity even when thousands of neighboring cells share a color.
-      const group = paths[bin];
-      if (!group.length || group.at(-1).size === 64) group.push({ path: new Path2D(), size: 0 });
-      const batch = group.at(-1);
-      batch.size++;
-      const path = batch.path;
-      path.moveTo(px, py);
-      for (let j = start + 2; j < o[z + 1]; j += 2) path.lineTo(X(v[j]), Y(v[j + 1]));
-      path.closePath();
-    }
-    paths.forEach((group, i) => {
-      for (const { path } of group) {
-        ctx.fillStyle = scale[i][1];
-        ctx.fill(path);
-        if (view.zoom > 3) {
-          ctx.strokeStyle = "#f4efe280";
-          ctx.lineWidth = 0.6;
-          ctx.stroke(path);
-        }
-      }
-    });
-    if ($("rings").checked && grid.sources) {
-      ctx.save();
-      for (const {
-        center: [lat, lon],
-        radius,
-      } of grid.sources) {
-        const ry = (y * radius) / 111.195,
-          rx = (x * radius) / (111.195 * Math.cos((lat * Math.PI) / 180));
-        ctx.beginPath();
-        ctx.ellipse(X(lon), Y(lat), rx, ry, 0, 0, 2 * Math.PI);
-        ctx.fillStyle = "#56145218";
-        ctx.fill();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = "#551854";
-        ctx.setLineDash([6, 3]);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-  }
-  return { layer, y, ox, oy, density, w, h, step };
 }
 
 function crop(p, r) {
@@ -271,17 +213,26 @@ function draw() {
     Y = lat => oy - y * lat;
   const ratio = Math.min(devicePixelRatio, 2);
   let src = raster && crop(p, raster);
+  if (!src && ready && ready.y === y) {
+    src = crop(p, ready);
+    if (src) {
+      useRaster(ready);
+      ready = null;
+    }
+  }
   if (!src && base && settle) {
     src = crop(p, base);
-    if (src) raster = base;
+    if (src) useRaster(base);
   }
   if (!src) {
-    raster = paintLayer(p, ratio);
+    discardPrediction();
+    useRaster(paintLayer(view.zoom === 1 ? overview : detail, land, grid, options(p, ratio)));
     if (view.zoom === 1) base = raster;
     src = crop(p, raster);
   }
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.drawImage(raster.layer, src.left, src.top, src.w, src.h, 0, 0, width, height);
+  predict(p, ratio);
   const step = raster.step;
   ctx.font = "bold 12px Arial";
   ctx.lineWidth = 3;
@@ -432,6 +383,12 @@ function choose(e) {
     if (data.error) return fail();
     job.terminate();
     grid = data;
+    const { vertices, offsets, counts, sources } = data;
+    try {
+      predictor?.postMessage({ grid: { vertices, offsets, counts, sources } });
+    } catch {
+      stopPredictor();
+    }
     grid.byId = new Map(grid.ids.map((id, i) => [id, i * STRIDE]));
     $("compare").disabled = !data.hasPrevious;
     $("compare").checked = wantComparison && data.hasPrevious;
@@ -455,11 +412,12 @@ function zoom(factor, px = width / 2, py = height / 2) {
   const old = view.zoom;
   view.zoom = Math.min(16, Math.max(1, old * factor));
   if (view.zoom === old) return;
+  discardPrediction();
   clearTimeout(settle);
   settle = setTimeout(() => {
     settle = 0;
     if (raster && raster.y !== projection().y) {
-      raster = view.zoom === 1 ? base : null;
+      useRaster(view.zoom === 1 ? base : null);
       redraw();
     }
   }, 130);
@@ -560,13 +518,8 @@ try {
     return r.json();
   };
   const [data, polygons] = await Promise.all([json("data/index.json"), json("vendor/land.json")]);
-  land = new Path2D();
-  for (const poly of polygons)
-    for (const ring of poly) {
-      land.moveTo(ring[0], ring[1]);
-      for (let i = 2; i < ring.length; i += 2) land.lineTo(ring[i], ring[i + 1]);
-      land.closePath();
-    }
+  land = coastline(polygons);
+  startPredictor(polygons);
   index = data.filter(e => Object.hasOwn(names, e.region)).sort((a, b) => b.day.localeCompare(a.day));
   const query = new URLSearchParams(location.search);
   for (const r of Object.keys(names)) if (days(r).length) $("region").add(new Option(names[r], r));
