@@ -8,7 +8,13 @@ Aircraft give it away. Airliners constantly broadcast where they are, and anyone
 
 It needs no special equipment and no secret data, and it updates itself every day. It is also open about what it does not know: every likely source comes with a circle showing how far off it could be, and the method is tested on made-up jammers whose true location is known. The aim is simple: to make an invisible problem visible, using information that was already in the air.
 
-**[See the live map](https://townesbrownt.github.io/gnss-interference-hunter/)**
+[![Baltic daily atlas showing the share of aircraft affected in each published cell](docs/atlas.png)](https://townesbrownt.github.io/gnss-interference-hunter/)
+
+[Daily atlas](https://townesbrownt.github.io/gnss-interference-hunter/) · [Street map](https://townesbrownt.github.io/gnss-interference-hunter/detail.html) · [Earlier map recording](docs/demo.gif)
+
+**Read a change in context.** Pick a region and date. Raise the minimum aircraft count to hide poorly sampled areas. Compare with the preceding available date to see changes in percentage points for cells that meet that minimum on both dates. Check sensitivity to see which changes keep their direction if one aircraft on each date was misclassified. Blank space means insufficient published coverage. Gray in the sensitivity view includes changes too small to pass the check.
+
+The default atlas runs from local files, including its basemap. From the repository root run `python -m http.server 8000 --bind 127.0.0.1 --directory site` and open [the local atlas](http://127.0.0.1:8000/). The optional street map requires internet access. To reproduce the image with Chrome and playwright-core, run `node scripts/capture_preview.mjs` while the server is running.
 
 ## In technical terms
 
@@ -16,7 +22,7 @@ Open pipeline that detects GNSS jamming and spoofing from public ADS-B aircraft 
 
 **Map:** https://townesbrownt.github.io/gnss-interference-hunter/ (Baltic, Black Sea, Eastern Mediterranean, Middle East; updated daily, at least 1 day late).
 
-![The map: share of aircraft with GPS disruption per hexagon](docs/demo.gif)
+**Measured software costs.** On a Baltic day with independent MLAT data, extracting both events and eligible points fell from 0.761 to 0.399 seconds on one Windows PC. This excludes ingestion, source fitting and publishing. Run `uv run python scripts/bench_pass.py data/parquet/baltic/2026-12-15.parquet` with both input files present. For a wider comparison, `uv run python scripts/bench_grid.py data/parquet/baltic/2026-12-15.parquet` reads local Parquet, corroborates events and builds both grids in memory. Median time fell from 1.285 to 0.738 seconds, including extraction. For the atlas counters, `node scripts/bench_coverage.mjs baltic 2026-12-17` compares the index with direct cell scans. See [validation](docs/validation.md) for the timing limits.
 
 ## What it does
 
@@ -69,8 +75,8 @@ Aircraft data from [adsb.lol](https://www.adsb.lol/), licensed under the [Open D
 
 ## Publishing policy
 
-Affected-area maps are published at H3 resolution 6 (about 36 km² per cell), 1 day late. Estimated locations of interference sources are snapped to H3 resolution 5 (about 250 km² per cell) and published at least 7 full days late. They cover the Baltic only: elsewhere too few aircraft are tracked by MLAT, and realistic tests gave false sources (`docs/validation.md`). Reasons are in `docs/design-log.md`.
+Daily affected-area cells require at least three aircraft, H3 resolution 6 and at least one full UTC day following the observation day. Hourly grids stay local. Only Baltic source estimates can be published. They use H3 resolution 5 centers after at least seven full UTC days following the observation day. The uncertainty radius includes the displacement to the center and rounds upward to a 5 km step. See [the export gate](src/gnss_hunter/export.py) and [validation](docs/validation.md).
 
 ## License
 
-Code: MIT (see `LICENSE`). Data: ODbL 1.0, from adsb.lol.
+Code is MIT licensed (see `LICENSE`). Aircraft data is ODbL 1.0 from adsb.lol. The atlas uses Natural Earth boundaries via world-atlas. Bundled h3-js and font notices are in `site/vendor/`. The detailed view credits OpenFreeMap, OpenMapTiles and OpenStreetMap contributors.

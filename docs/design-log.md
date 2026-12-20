@@ -206,3 +206,23 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Two groups that land within 50 km after the fit are joined (within 20 km if one window saw both, since those may be two real neighbours); a fit that moves over 50 km is dropped; a window that disagrees widens the radius. A fresh review found the first two cases and a projection error that let a distant source shift another.
 - Rejected after testing: fitting the jammer's height (worse), one edge width per jammer (no gain), weighting points by variance (no gain).
 - Not done: combining several days. It would add the most evidence, but needs more days kept on the PC or in the workflow.
+
+## 2026-12-20 · One calculation for two outputs
+
+Aggregation and source fitting both needed the event table and the full set of eligible points. Each command used to run the same rolling windows and time matches twice. We now keep a narrow temporary table inside one DuckDB connection. A left join retains unflagged traffic and short events that may fail the final event filter. Dropping those rows would change the denominator. An on-disk cache would need careful invalidation after any change to the MLAT file or a threshold. The temporary table dies with the connection, which caps DuckDB memory at 2 GB and uses the project's worker limit. Separate commands still work independently.
+
+Join order can change which callsign is returned by an arbitrary-value aggregate. Pick the first non-null callsign by timestamp for both routes. This clarifies the metadata when a flight changes identity mid-event. It leaves the detection and corroboration rules intact.
+
+## 2026-12-20 · Daily atlas and coverage
+
+Sparse traffic makes fractions jump. One affected aircraft among three carries much more weight than one among a hundred. Keep the publication floor and let readers raise the minimum. Compare the preceding available day in the same region, name both dates, and show only cells that qualify twice. No previous observations means no comparison. Treating missing data as zero would manufacture changes.
+
+The optional sensitivity check tries to erase the difference by changing one aircraft's classification on each date in opposite directions. With fixed counts n and b, a change must exceed 1/n + 1/b in magnitude to survive. The display still reports the observed change on inspection. A statistical confidence interval would require assumptions about independent aircraft and repeat flights that the published totals cannot support. Unknown events stay under All. Subtracting the two named categories could count an aircraft twice.
+
+The overview draws published H3 boundaries from compact typed arrays in one worker and uses a local Natural Earth outline. It only needs the selected day and the earlier comparison file. A per-cutoff count table avoids rescanning every cell when reporting totals. Redrawing the chart still takes work. We kept detailed streets on a separate online page, with the same region and date, and limited retained GeoJSON blobs to three. This avoids requiring network tiles and WebGL for basic comparisons. The overview uses an approximate regional projection and city labels for orientation only. The published uncertainty is preserved. No source locations are refined.
+
+The graphic system uses a ruled paper layout, an original orbit illustration, Archivo headings and IBM Plex Mono for measurements. The atlas uses green for its controls, keeping orange and red for the observations. The street page retains its theme choices.
+
+## 2026-12-20 · Group visits before counting flights
+
+The previous grid built a Python string per observation and joined the same events twice. Keep H3 identifiers as unsigned integers until the final groups, preserving the original coordinate precision. Collapse each aircraft's visits to one row per cell and UTC hour, retaining separate flags for any kept event, jamming and spoofing. Unknown events contribute only to the first flag. A daily count still needs distinct aircraft because the same plane can visit in several hours. Adding the hourly totals would double count it. A private temporary table trades bounded DuckDB workspace for one join. Both grids were compared with the former method on a full local day and on small cases spanning multiple hours and midnight.

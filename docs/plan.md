@@ -17,6 +17,7 @@ Each phase is small enough to finish in one session and ends with a check-in wit
 | housekeeping | - | Faster ingest, four regions, jamming/spoofing layers, PC safeguards, storage cap | Done 2026-12-18 |
 
 ## Done after M5
+- 2026-12-20 · Local atlas, matched-day comparison, sparse-coverage sensitivity check, bounded street map cache, shared event extraction and hourly visit aggregation. See [validation](validation.md). Publication remains a separate step.
 - Source-location layer, Baltic only: 2026-12-18 (`docs/validation.md`).
 
 ## Open after M5
@@ -25,7 +26,7 @@ Each phase is small enough to finish in one session and ends with a check-in wit
 - Thin out old map days in git within about 2 years (about 320 MB a year at four regions).
 
 ## Publishing policy
-Affected-area maps at H3 res 6, 1 day late; source estimates at H3 res 5, 7 days late (design log).
+Daily areas require three aircraft, H3 resolution 6 and one full UTC day after the data day. Baltic source estimates require H3 resolution 5, seven full UTC days and uncertainty rounded up in 5 km increments. See the design log.
 
 ## Rules that apply to every phase
 - Record design decisions in `docs/design-log.md`, changes in `CHANGELOG.md`.

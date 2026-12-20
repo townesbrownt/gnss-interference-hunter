@@ -2,6 +2,13 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-20 · Daily atlas and shared extraction
+
+- Added a locally served overview with aircraft coverage controls, comparison on shared cells and a sensitivity check. The detailed MapLibre page remains available with its theme, source list and street layers.
+- Aggregated integer H3 visits once per aircraft and hour. Added a comparison of both output tables against the previous per-period queries.
+- Reused one DuckDB calculation for event and point extraction. A changing callsign now resolves to the earliest non-null value in each event. Publication gates, public data and scheduled refresh are unchanged.
+- Added reproducible benchmarks and coverage, retry, cache and SQL tests. The street view clears old observations when switching dates and retains up to three grid blobs.
+
 ## 2026-12-19: Plain-language introduction
 - README opens with a short, non-technical pitch; the technical summary follows it.
 

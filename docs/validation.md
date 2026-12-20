@@ -240,3 +240,21 @@ Corner rows count sources in the corner only. Errors are for sources within 50 k
 - **Still optimistic.** Planted jammers fit the model's shape (one fixed ground transmitter each). Moving or grouped transmitters are not tested.
 
 **Real data.** 2026-12-10 gives the same three sources. The two around Kaliningrad now have published radii of 50 and 55 km (80 and 85 before). The one near St Petersburg is seen in two windows, and the other two windows point about 70 and 130 km away, so its radius grows from 75 to 135 km. 2026-12-11, estimated separately, also gives a source near Kaliningrad (40 km from one of the 2026-12-10 cells with the old method), and none near St Petersburg.
+
+## 2026-12-20 · Extraction and interface checks
+
+Run from the repo root with the existing local day and its MLAT counterpart.
+
+```sh
+uv run python scripts/bench_pass.py data/parquet/baltic/2026-12-15.parquet
+uv run python scripts/bench_grid.py data/parquet/baltic/2026-12-15.parquet
+uv run pytest -q
+node --test tests/coverage.test.mjs tests/worker.test.mjs
+node scripts/bench_coverage.mjs baltic 2026-12-17
+```
+
+- Three alternating paired runs compared sorted Arrow tables column by column, including healthy points. On this Windows PC the separate calls took a median 0.761 s and the combined call 0.399 s. All 898 events and 449,933 points matched. Both routes use the same thread and memory limits and earliest non-null callsign rule. This benchmark times event and point extraction only. It excludes downloading, H3 conversion, source fitting and publication.
+- The wider grid benchmark reads that same local input, extracts points and events, applies corroboration and builds both grids in memory. Three paired runs compared all 17,373 daily rows and 96,531 hourly rows exactly. Grid time went from 0.457 to 0.306 seconds. The wider path including extraction went from 1.285 to 0.738 seconds. No download, disk output, fitting or export is included. The old path also runs under the worker and memory caps. These measurements overlap the extraction benchmark and cannot be added together.
+- For 17,268 published cells the benchmark checked 882 queries against direct scans. It covers cutoffs 3 through 100, three event filters and three modes. On this run the scans took 16.04 ms per set and indexed counters took 0.0171 ms after a 1.27 ms build. Including that build gives about 12.4 times faster for the full set. These are timings for new counters on packed counts, excluding data transfer, geometry and rendering. They say nothing about total page speed.
+- Small sample tests enumerate every pair of affected counts for 3 to 16 aircraft on each date and check possible single-aircraft relabelings. Check sensitivity is a deterministic stress test. The two dates can cover different fleets or routes and need not be consecutive. There is no causal attribution or calibration claim.
+- A local Chrome test switched all 25 region-days through the December 18 public refresh without remote requests and exercised the 320, 390 and 1,280 pixel layouts. Separate checks rendered the online street layer, switched regions and verified the return to the atlas when tile access was blocked. Only policy-compliant public grid files were used for browser checks. The export gate, region restrictions and delays are unchanged.
