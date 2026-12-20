@@ -80,6 +80,11 @@
   "sources": false
  },
  {
+  "region": "baltic",
+  "day": "2026-12-12",
+  "sources": true
+ },
+ {
   "region": "middle_east",
   "day": "2026-12-11",
   "sources": false
