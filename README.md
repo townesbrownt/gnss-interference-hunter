@@ -2,7 +2,11 @@
 
 **In some parts of the world, aircraft lose GPS every day because someone is drowning out the signal or faking it. This project shows where that happens, and estimates where it is coming from.**
 
-Airliners constantly broadcast where they are, and anyone can listen. When many of them lose GPS in the same patch of sky, that is a clue. GNSS Interference Hunter collects those clues from thousands of flights, turns them into a map anyone can read and, around the Baltic Sea, works backwards to the likely source. It needs no special equipment or secret data, it updates itself every day, and it is open about how sure it is.
+GPS is easy to take for granted. Planes, ships, phones and even clocks lean on it, yet its signal is so faint by the time it reaches us that a transmitter on the ground can drown it out. Some go further and send out a convincing fake, so a receiver believes it is somewhere it is not. From the outside, both are invisible: there is nothing to see, and rarely anyone to tell you it is happening.
+
+Aircraft give it away. Airliners constantly broadcast where they are, and anyone can listen. When many of them lose GPS in the same patch of sky, that is a clue. GNSS Interference Hunter collects those clues from thousands of flights and turns them into a map anyone can read. Pick a region and a day, and you can see where GPS was in trouble and how badly. Around the Baltic Sea it goes a step further, working backwards from which planes were hit, and which were not, to where the source is likely to be.
+
+It needs no special equipment and no secret data, and it updates itself every day. It is also open about what it does not know: every likely source comes with a circle showing how far off it could be, and the method is tested on made-up jammers whose true location is known. The aim is simple: to make an invisible problem visible, using information that was already in the air.
 
 **[See the live map](https://townesbrownt.github.io/gnss-interference-hunter/)**
 
