@@ -28,6 +28,8 @@ from pathlib import Path
 import duckdb
 import pyarrow.parquet as pq
 
+from gnss_hunter.ingest import default_workers
+
 PARAMS = dict(
     FFILL_S=120,  # nic arrives every ~27 s (median), 90th pct 79 s
     LOW_NIC=4,  # nic <= 4 means containment radius >= 1 NM or unknown
@@ -119,10 +121,10 @@ hits as (
 numbered as (select *, sum(new_event) over (partition by icao order by ts) as event_no from hits)
 """
 
-SQL = CTES + """
+EVENTS = """
 select
     icao, event_no,
-    any_value(flight) filter (where flight is not null) as flight,
+    arg_min(flight, ts) as flight,  -- earliest non-null callsign, independent of join order
     min(ts) as start_ts, max(ts) as end_ts, max(ts) - min(ts) as duration_s,
     count(*) as n_points,
     count(*) filter (where degraded) as n_degraded,
@@ -155,13 +157,26 @@ order by start_ts
 """
 
 
+SQL = CTES + EVENTS
+
 NO_MLAT = "select null::varchar as icao, null::double as ts, null::double as lat, null::double as lon, null::smallint as flags limit 0"
 
 
-def _run(sql, parquet_path, mlat_path, overrides):
+def _parameters(parquet_path, mlat_path, overrides):
     params = {**PARAMS, **overrides, "MLAT_SRC": "select * from read_parquet($mlat)" if mlat_path else NO_MLAT}
     args = {"path": str(parquet_path)} | ({"mlat": str(mlat_path)} if mlat_path else {})
-    return duckdb.connect().sql(sql.format(**params), params=args).to_arrow_table()
+    return params, args
+
+
+def connect():
+    """A private DuckDB connection with the local worker and memory limits."""
+    return duckdb.connect(config={"threads": default_workers(), "memory_limit": "2GB"})
+
+
+def _run(sql, parquet_path, mlat_path, overrides):
+    params, args = _parameters(parquet_path, mlat_path, overrides)
+    with connect() as con:
+        return con.sql(sql.format(**params), params=args).to_arrow_table()
 
 
 def mlat_file(parquet_path):
@@ -185,6 +200,26 @@ from air a left join numbered n using (icao, ts)
 def points(parquet_path, mlat_path=None, **overrides):
     """Every airborne point of eligible aircraft, with the event_no it belongs to (null if unflagged)."""
     return _run(POINTS_SQL, parquet_path, mlat_path, overrides)
+
+
+def events_and_points(parquet_path, mlat_path=None, **overrides):
+    """Compute both outputs on one snapshot, keeping healthy aircraft in the denominator.
+
+    Materialize only the columns needed downstream. No persistent cache or shared connection.
+    Even hits too short for an event keep their number, just as in points().
+    """
+    params, args = _parameters(parquet_path, mlat_path, overrides)
+    stage = "create temp table tagged as " + CTES + """
+        select a.icao, a.ts, a.lat, a.lon, a.alt_baro, n.event_no, n.flight,
+               n.degraded, n.dropout, n.jump, n.nic_ff, n.mismatch, n.mlat_km
+        from air a left join numbered n using (icao, ts)
+    """
+    with connect() as con:
+        con.execute(stage.format(**params), args)
+        events = con.sql("with numbered as (select * from tagged where event_no is not null) "
+                         + EVENTS.format(**params)).to_arrow_table()
+        pts = con.sql("select icao, ts, lat, lon, alt_baro, event_no from tagged").to_arrow_table()
+        return events, pts
 
 
 def main():

@@ -48,3 +48,25 @@ def test_grid_drops_points_of_other_dates():
     kept = pa.Table.from_pylist([dict(icao="z", event_no=1, label="jamming")])
     daily, _ = grid(pts, kept, day="1970-01-01")
     assert [str(p) for p in daily.column("period").to_pylist()] == ["1970-01-01"]
+
+
+def test_hourly_visits_carry_all_labels_and_deduplicate_each_day():
+    import h3
+
+    pts = pa.Table.from_pylist([
+        dict(icao=name, ts=float(t), lat=55.0, lon=20.0, event_no=event)
+        for name, t, event in [("a", 1, 1), ("a", 100, 2), ("a", 3600, 1),
+                               ("b", 40, 3), ("c", 64, None), ("a", 86400, 2)]
+    ])
+    kept = pa.table({"icao": ["a", "a", "b"], "event_no": [1, 2, 3],
+                     "label": ["jamming", "spoofing", "unknown"]})
+    daily, hourly = grid(pts, kept, res=4)
+    assert daily["cell"].to_pylist() == [h3.latlng_to_cell(55, 20, 4)] * 2
+
+    def counts(t):
+        return list(zip(*(t[name].to_pylist() for name in ("n_aircraft", "n_affected", "n_jamming", "n_spoofing"))))
+
+    assert counts(daily) == [(3, 2, 1, 1), (1, 1, 0, 1)]
+    assert counts(hourly) == [(3, 2, 1, 1), (1, 1, 1, 0), (1, 1, 0, 1)]
+    empty = grid(pts, kept, day="1970-01-03")
+    assert all(len(t) == 0 and t.schema.field("cell").type == pa.string() for t in empty)

@@ -1,7 +1,7 @@
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from gnss_hunter.detect import detect
+from gnss_hunter.detect import detect, events_and_points, points
 from gnss_hunter.ingest import SCHEMA
 
 
@@ -157,3 +157,29 @@ def test_brief_mlat_disagreement_is_not_spoofing(tmp_path):
     m = mlat_truth(rows, tmp_path)
     assert [e["label"] for e in detect(f, m, MIN_SPOOF_S=0).to_pylist()] == ["spoofing"]
     assert [e["label"] for e in detect(f, m).to_pylist()] == ["unknown"]
+
+
+def test_shared_pass_keeps_healthy_and_short_hits(tmp_path):
+    f, m = tmp_path / "day.parquet", tmp_path / "ref.parquet"
+    rows = (track("clean", 60) + track("low", 60, lambda i: 0 if 5 < i < 15 else 8)
+            + track("isolated", 60, lambda i: 0 if i == 3 else 8) + track("excluded", 60, lambda i: 1))
+    rows += [rows[2].copy(), point("clean", 789, 55.0, 20.0, 8) | {"on_ground": True}]
+    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
+    pq.write_table(pa.Table.from_pylist(track("clean", 60, lon_at=lambda i: 21 + 0.0363*i), schema=SCHEMA), m)
+    for ref in (None, m):
+        for kw in ({}, {"MIN_POINTS": 1, "LOW_NIC": 3}):
+            ev, pts = events_and_points(f, ref, **kw)
+            for actual, expected, key in ((ev, detect(f, ref, **kw), "event_no"), (pts, points(f, ref, **kw), "ts")):
+                order = [("icao", "ascending"), (key, "ascending")]
+                assert actual.sort_by(order).equals(expected.sort_by(order))
+            assert len(pts) == 180
+
+
+def test_call_sign_is_earliest_non_null_in_event(tmp_path):
+    rows = track("change", 60, lambda i: 8 if i < 5 else 0)
+    for i, row in enumerate(rows):
+        row["flight"] = None if i < 9 else ("FIRST" if i == 9 else "LATER")
+    f = tmp_path / "day.parquet"
+    pq.write_table(pa.Table.from_pylist(rows[::-1], schema=SCHEMA), f)
+    for result in (detect(f), events_and_points(f)[0]):
+        assert result.column("flight").to_pylist() == ["FIRST"]

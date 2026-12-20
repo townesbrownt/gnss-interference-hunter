@@ -15,14 +15,15 @@ and hour, the number of eligible airborne aircraft seen and how many were in a k
 import argparse
 import datetime as dt
 import json
+from itertools import repeat
 from pathlib import Path
 
-import duckdb
-import h3
+import h3.api.basic_int as h3
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from gnss_hunter.detect import detect, mlat_file, points
+from gnss_hunter.detect import connect, events_and_points, mlat_file
 
 FILTER = dict(MIN_NEIGHBORS=2, NEIGHBOR_KM=150.0, NEIGHBOR_S=900, MIN_SPOOF_NEIGHBORS=1)
 RES = 6
@@ -55,21 +56,21 @@ order by start_ts
 """
 
 GRID = """
-select cell, {period} as period,
-    count(distinct icao) as n_aircraft,
-    count(distinct icao) filter (where affected) as n_affected,
-    count(distinct icao) filter (where label = 'jamming') as n_jamming,
-    count(distinct icao) filter (where label = 'spoofing') as n_spoofing
-from pts group by all order by all
+select lower(hex(cell)) as cell, {period} as period,
+    count({distinct}icao) as n_aircraft,
+    count({distinct}icao) filter (where affected) as n_affected,
+    count({distinct}icao) filter (where jam) as n_jamming,
+    count({distinct}icao) filter (where spoof) as n_spoofing
+from visits group by cell, {period} order by all
 """
 
 
 def corroborate(events, **overrides):
     """Add `neighbors` and `kept` columns to an events table."""
-    con = duckdb.connect()
-    con.execute(HAVERSINE)
-    con.register("ev", events)
-    return con.sql(CORROBORATE.format(**{**FILTER, **overrides})).to_arrow_table()
+    with connect() as con:
+        con.execute(HAVERSINE)
+        con.register("ev", events)
+        return con.sql(CORROBORATE.format(**{**FILTER, **overrides})).to_arrow_table()
 
 
 def grid(pts, kept_events, res=RES, day=None):
@@ -81,15 +82,24 @@ def grid(pts, kept_events, res=RES, day=None):
         t0 = dt.datetime.fromisoformat(day).replace(tzinfo=dt.timezone.utc).timestamp()
         ts = pts.column("ts").to_numpy()
         pts = pts.filter((ts >= t0) & (ts < t0 + 86400))
-    cells = [h3.latlng_to_cell(la, lo, res) for la, lo in zip(pts.column("lat").to_pylist(), pts.column("lon").to_pylist())]
-    con = duckdb.connect()
-    con.register("raw", pts.append_column("cell", pa.array(cells)))
-    con.register("kept", kept_events.select(["icao", "event_no", "label"]))
-    con.execute("""create view pts as select r.*, k.icao is not null as affected, k.label
-                   from raw r left join kept k using (icao, event_no)""")
-    daily = con.sql(GRID.format(period="cast(to_timestamp(ts) at time zone 'UTC' as date)")).to_arrow_table()
-    hourly = con.sql(GRID.format(period="date_trunc('hour', to_timestamp(ts) at time zone 'UTC')")).to_arrow_table()
-    return daily, hourly
+    # Preserve full input precision. Only format a cell as an H3 string after grouping.
+    coords = map(h3.latlng_to_cell, pts["lat"].to_numpy(), pts["lon"].to_numpy(), repeat(res))
+    cells = np.fromiter(coords, dtype=np.uint64, count=len(pts))
+    with connect() as con:
+        raw = pts.select(["icao", "ts", "event_no"]).append_column("cell", pa.array(cells))
+        con.register("raw", raw)
+        con.register("kept", kept_events.select(["icao", "event_no", "label"]))
+        # One row per aircraft, cell and UTC hour. Keep independent event flags. A flight can
+        # contribute to both labels, an unknown event only affects the overall count.
+        con.execute("""create temp table visits as
+                       select r.cell, r.icao, date_trunc('hour', to_timestamp(r.ts) at time zone 'UTC') as hour,
+                              bool_or(k.icao is not null) as affected, bool_or(k.label = 'jamming') as jam,
+                              bool_or(k.label = 'spoofing') as spoof
+                       from raw r left join kept k using (icao, event_no)
+                       group by all""")
+        daily = con.sql(GRID.format(period="cast(hour as date)", distinct="distinct ")).to_arrow_table()
+        hourly = con.sql(GRID.format(period="hour", distinct="")).to_arrow_table()
+        return daily, hourly
 
 
 def main():
@@ -98,9 +108,10 @@ def main():
     a = ap.parse_args()
     region, day = a.parquet.parent.name, a.parquet.stem
     mlat = mlat_file(a.parquet)
-    events = corroborate(detect(a.parquet, mlat))
+    raw_events, pts = events_and_points(a.parquet, mlat)
+    events = corroborate(raw_events)
     kept = events.filter(events.column("kept"))
-    daily, hourly = grid(points(a.parquet, mlat), kept, day=day)
+    daily, hourly = grid(pts, kept, day=day)
     out = Path("data/grid") / region
     out.mkdir(parents=True, exist_ok=True)
     (Path("data/events") / region).mkdir(parents=True, exist_ok=True)

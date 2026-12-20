@@ -32,7 +32,7 @@ import pyarrow.parquet as pq
 from scipy.optimize import least_squares
 
 from gnss_hunter.aggregate import corroborate
-from gnss_hunter.detect import detect, mlat_file, points
+from gnss_hunter.detect import events_and_points, mlat_file
 from gnss_hunter.ingest import REGIONS, be_gentle
 from gnss_hunter.inject import ground_km, horizon_km
 from gnss_hunter.localize import JAMMER_H_M, KM_PER_DEG, MIN_S_KM, ellipse, prepare
@@ -360,9 +360,10 @@ def main():
     be_gentle()
     region, day = a.parquet.parent.name, a.parquet.stem
     mlat = mlat_file(a.parquet)
-    events = corroborate(detect(a.parquet, mlat))
+    raw_events, pts = events_and_points(a.parquet, mlat)
+    events = corroborate(raw_events)
     t0 = dt.datetime.fromisoformat(day).replace(tzinfo=dt.timezone.utc).timestamp()
-    found, windows = day_sources(points(a.parquet, mlat), events.filter(events.column("kept")), REGIONS[region], t0, mlat_cover(a.parquet, mlat))
+    found, windows = day_sources(pts, events.filter(events.column("kept")), REGIONS[region], t0, mlat_cover(a.parquet, mlat))
     out = Path("data/sources") / region / f"{day}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"region": region, "day": day, "sources": found, "windows": windows}, indent=1),
