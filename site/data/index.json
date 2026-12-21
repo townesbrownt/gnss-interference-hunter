@@ -101,6 +101,11 @@
  },
  {
   "region": "baltic",
+  "day": "2026-12-13",
+  "sources": true
+ },
+ {
+  "region": "baltic",
   "day": "2026-12-12",
   "sources": true
  },
