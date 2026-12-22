@@ -44,6 +44,8 @@ test("a missing or unusable source file never costs the daily cells", async () =
   assert.equal(got.hasPrevious, false);
   got = await run(named({ res: 5, sources: [{ cell: source, windows: 2, radius_km: 25 }] }));
   assert.equal(got.sources[0].radius, 25);
+  assert.equal(got.spots, undefined); // an older file, not a day without spoofing
+  assert.equal((await run({ ...good, "data/baltic/d2.json": { ...day("d2"), spots: [{ cell, aircraft: 9 }] } })).spots[0].aircraft, 9);
   // finer than the publishing policy: refuse it
   got = await run(named({ res: 5, sources: [{ cell, windows: 2, radius_km: 25 }] }));
   assert.equal(got.sources, null);

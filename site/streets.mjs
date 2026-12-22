@@ -1,4 +1,4 @@
-// The street view: the same cells, colors and source marks as the outline, over online map tiles.
+// The street view: the same cells, colors and marks as the outline, over online map tiles.
 // Loaded only when someone asks for it.
 import { dayScale, deltaScale, PAPER } from "./render.mjs";
 import { KM_PER_DEG } from "./places.mjs";
@@ -29,7 +29,7 @@ function paint({ k, both, strict }) {
   return { "fill-color": step(c => c[1]), "fill-opacity": step((_, i) => (i === quiet ? 0.4 : 0.78)) };
 }
 
-export async function createStreets(host, { onInspect, onSource, onLeave }) {
+export async function createStreets(host, { onInspect, onMark, onLeave }) {
   const [style] = await Promise.all([
     fetch(STYLE).then(r => (r.ok ? r.json() : Promise.reject(Error("No street style")))),
     load("link", { rel: "stylesheet", href: LIBRARY + ".css", integrity: "sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" }),
@@ -72,9 +72,9 @@ export async function createStreets(host, { onInspect, onSource, onLeave }) {
   const labels = map.getStyle().layers.find(l => l.type === "symbol")?.id; // place names stay above the cells
   map.addSource("cells", { type: "geojson", data: EMPTY, maxzoom: 8, buffer: 0 });
   map.addLayer({ id: "cells", type: "fill", source: "cells", paint: { "fill-antialias": false } }, labels);
-  map.addSource("sources", { type: "geojson", data: EMPTY, tolerance: 0 });
-  map.addLayer({ id: "area", type: "fill", source: "sources", paint: { "fill-color": PAPER.source, "fill-opacity": 0.11 } });
-  map.addLayer({ id: "ring", type: "line", source: "sources", paint: { "line-color": PAPER.source, "line-width": 2.5, "line-dasharray": [2.4, 1.2] } });
+  map.addSource("areas", { type: "geojson", data: EMPTY, tolerance: 0 });
+  map.addLayer({ id: "area", type: "fill", source: "areas", paint: { "fill-color": get("color"), "fill-opacity": 0.11 } });
+  map.addLayer({ id: "ring", type: "line", source: "areas", paint: { "line-color": get("color"), "line-width": 2.5, "line-dasharray": [2.4, 1.2] } });
 
   let box,
     grid,
@@ -98,13 +98,13 @@ export async function createStreets(host, { onInspect, onSource, onLeave }) {
     const { vertices, offsets, counts } = next;
     job.postMessage({ vertices, offsets, counts });
   }
-  function drawSources(list) {
+  function drawMarks(list) {
     markers.forEach(m => m.remove());
-    map.getSource("sources").setData({
+    map.getSource("areas").setData({
       type: "FeatureCollection",
-      features: list.map(({ center: [lat, lon], radius }) => ({
+      features: list.filter(m => m.radius).map(({ center: [lat, lon], radius, color }) => ({
         type: "Feature",
-        properties: {},
+        properties: { color },
         geometry: {
           type: "Polygon",
           coordinates: [
@@ -119,15 +119,17 @@ export async function createStreets(host, { onInspect, onSource, onLeave }) {
         },
       })),
     });
-    markers = list.map(({ center: [lat, lon] }, i) => {
+    markers = list.map(mark => {
+      const { label, name, color, center: [lat, lon] } = mark;
       const element = document.createElement("button");
       element.className = "pin";
-      element.textContent = i + 1;
-      element.setAttribute("aria-label", `Likely jammer ${i + 1}`);
+      element.textContent = label;
+      element.style.background = color;
+      element.setAttribute("aria-label", name);
       element.onclick = e => {
         e.stopPropagation();
         const p = map.project([lon, lat]);
-        onSource(i, p.x, p.y);
+        onMark(mark, p.x, p.y);
       };
       return new maplibregl.Marker({ element }).setLngLat([lon, lat]).addTo(map);
     });
@@ -170,7 +172,7 @@ export async function createStreets(host, { onInspect, onSource, onLeave }) {
       const { cutoff, both } = options;
       for (const [name, value] of Object.entries(paint(options))) map.setPaintProperty("cells", name, value);
       map.setFilter("cells", ["all", [">=", get("n"), cutoff], [">=", get("N"), both ? cutoff : 0]]);
-      drawSources((options.sources && next?.sources) || []);
+      drawMarks(options.marks);
     },
     home: () => fit(box, { padding: 12 }),
     fit,

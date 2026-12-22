@@ -2,7 +2,7 @@
 import { coastline, paintLayer, PAPER } from "./render.mjs";
 import { CITIES, KM_PER_DEG } from "./places.mjs";
 
-export function createOutline(canvas, polygons, { onInspect, onSource, onLeave }) {
+export function createOutline(canvas, polygons, { onInspect, onMark, onLeave }) {
   const ctx = canvas.getContext("2d"),
     land = coastline(polygons);
   let box, view, drag, grid, options, wanted;
@@ -157,22 +157,23 @@ export function createOutline(canvas, polygons, { onInspect, onSource, onLeave }
     ctx.drawImage(raster.layer, src.left, src.top, src.w, src.h, 0, 0, width, height);
     predict(p, ratio);
     const step = raster.step,
-      sources = shownSources();
-    for (const { center, radius } of sources) {
+      marks = options.marks;
+    for (const { center, radius, color } of marks) {
+      if (!radius) continue;
       const [lat, lon] = center;
       ctx.beginPath();
       ctx.ellipse(X(lon), Y(lat), (x * radius) / (KM_PER_DEG * Math.cos((lat * Math.PI) / 180)), (y * radius) / KM_PER_DEG, 0, 0, 2 * Math.PI);
-      ctx.fillStyle = PAPER.source + "1c";
+      ctx.fillStyle = color + "1c";
       ctx.fill();
       ctx.lineWidth = 2.5;
-      ctx.strokeStyle = PAPER.source;
+      ctx.strokeStyle = color;
       ctx.setLineDash([6, 3]);
       ctx.stroke();
       ctx.setLineDash([]);
     }
     ctx.lineWidth = 3;
     ctx.lineJoin = "round";
-    const taken = sources.map(({ center: [lat, lon] }) => [X(lon) - 14, Y(lat), 28]);
+    const taken = marks.map(({ center: [lat, lon] }) => [X(lon) - 14, Y(lat), 28]);
     ctx.font = "bold 12px Arial";
     for (const [name, lon, lat] of CITIES) {
       const a = X(lon),
@@ -190,10 +191,10 @@ export function createOutline(canvas, polygons, { onInspect, onSource, onLeave }
       ctx.strokeText(name, a + 6, b + 4);
       ctx.fillText(name, a + 6, b + 4);
     }
-    sources.forEach(({ center: [lat, lon] }, i) => {
+    marks.forEach(({ center: [lat, lon], color, label }) => {
       ctx.beginPath();
       ctx.arc(X(lon), Y(lat), 13, 0, 2 * Math.PI);
-      ctx.fillStyle = PAPER.source;
+      ctx.fillStyle = color;
       ctx.fill();
       ctx.lineWidth = 2;
       ctx.strokeStyle = "#fffbec";
@@ -201,7 +202,7 @@ export function createOutline(canvas, polygons, { onInspect, onSource, onLeave }
       ctx.fillStyle = "#fffbec";
       ctx.font = "bold 14px Plex,monospace";
       ctx.textAlign = "center";
-      ctx.fillText(i + 1, X(lon), Y(lat) + 5);
+      ctx.fillText(label, X(lon), Y(lat) + 5);
       ctx.textAlign = "start";
     });
     ctx.lineWidth = 3;
@@ -219,13 +220,12 @@ export function createOutline(canvas, polygons, { onInspect, onSource, onLeave }
         ctx.fillText(i + "°N", 5, Y(i) + 3);
       }
   }
-  const shownSources = () => (options.sources && grid?.sources) || [];
 
   function inspect(px, py) {
     if (!view || !width) return;
     const { x, y, ox, oy } = projection();
-    const i = shownSources().findIndex(({ center: [lat, lon] }) => Math.hypot(ox + x * lon - px, oy - y * lat - py) < 16);
-    if (i >= 0) onSource(i, px, py);
+    const mark = options?.marks.find(({ center: [lat, lon] }) => Math.hypot(ox + x * lon - px, oy - y * lat - py) < 16);
+    if (mark) onMark(mark, px, py);
     else onInspect((oy - py) / y, (px - ox) / x, px, py);
   }
   function move(dx, dy) {

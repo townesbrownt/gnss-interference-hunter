@@ -197,5 +197,5 @@ def events_and_points(parquet_path, mlat_path=None, **overrides):
         con.execute(stage.format(**params), args)
         events = con.sql("with numbered as (select * from tagged where event_no is not null) "
                          + EVENTS.format(**params)).to_arrow_table()
-        pts = con.sql("select icao, ts, lat, lon, alt_baro, event_no from tagged").to_arrow_table()
+        pts = con.sql("select icao, ts, lat, lon, alt_baro, event_no, coalesce(shared, false) as shared from tagged").to_arrow_table()
         return events, pts

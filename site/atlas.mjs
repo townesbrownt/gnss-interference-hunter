@@ -1,6 +1,6 @@
 // The page: choices, loading, wording. Drawing belongs to the two views, which share one interface:
 // region(box), show(grid, options), fit(bounds), bounds(), home(), zoom(factor), redraw().
-import { dayScale, deltaScale } from "./render.mjs";
+import { dayScale, deltaScale, PAPER } from "./render.mjs";
 import { eligible, share, summary, survives, STRIDE } from "./coverage.mjs";
 import { REGIONS, KM_PER_DEG, date, place } from "./places.mjs";
 import { createOutline } from "./outline.mjs";
@@ -12,9 +12,10 @@ const kind = () => +picked("type");
 const min = () => +$("support").value;
 const compare = () => $("compare").checked;
 const stress = () => compare() && $("stress").checked;
-const options = () => ({ k: kind(), cutoff: min(), both: compare(), strict: stress(), sources: $("rings").checked && !compare() });
+const options = () => ({ k: kind(), cutoff: min(), both: compare(), strict: stress(), marks: compare() ? [] : marks.filter(m => $(m.toggle).checked) });
 const days = region => index.filter(e => e.region === region);
 
+let marks = []; // everything pinned on the map: jammer estimates, then false positions
 let index, grid, entry, previous, worker, view;
 let wantComparison = false,
   failed = false,
@@ -39,7 +40,7 @@ const handlers = {
   onInspect(lat, lon, px, py) {
     if (grid) tip(describe(grid.byId.get(h3.latLngToCell(lat, lon, 6))), px, py);
   },
-  onSource: (i, px, py) => tip(describeSource(grid.sources[i], i), px, py),
+  onMark: (mark, px, py) => tip(mark.text, px, py),
 };
 function describe(i) {
   const c = grid.counts,
@@ -54,12 +55,28 @@ function describe(i) {
   const verdict = !stress() ? "" : survives(c, i, k) ? "\nDirection survives check" : "\nWithin sensitivity limit";
   return `${text}\nEarlier · ${fraction(i + 4)}\nChange · ${change > 0 ? "+" : ""}${change.toFixed(1)} pp${verdict}`;
 }
-const describeSource = (s, i) =>
-  `Likely jammer ${i + 1} · ${place(s.center)}\nProbably within ${s.radius} km\nSeen in ${s.windows} of 4 six-hour periods\nAn estimate, not a confirmed site`;
+// The views draw marks without knowing what they stand for: a new kind of finding only needs an entry here.
+const jammerMark = (s, i) => ({
+  ...s,
+  toggle: "rings",
+  label: i + 1,
+  color: PAPER.source,
+  name: `Likely jammer ${i + 1}`,
+  item: `${place(s.center)}, give or take ${s.radius} km`,
+  text: `Likely jammer ${i + 1} · ${place(s.center)}\nProbably within ${s.radius} km\nSeen in ${s.windows} of 4 six-hour periods\nAn estimate, not a confirmed site`,
+});
+const spotMark = (s, i) => ({
+  ...s,
+  toggle: "falseSpots",
+  label: String.fromCharCode(65 + i),
+  color: PAPER.spot,
+  name: `False position ${String.fromCharCode(65 + i)}`,
+  item: `${place(s.center)}, claimed by ${s.aircraft} aircraft`,
+  text: `False position ${String.fromCharCode(65 + i)} · ${place(s.center)}\n${s.aircraft} aircraft claimed this spot in crowds of 4 or more\nThe aircraft were really elsewhere`,
+});
 
-function focus(i) {
-  $("rings").checked = true;
-  const { center: [lat, lon], radius } = grid.sources[i];
+function focus({ toggle, center: [lat, lon], radius = 60 }) {
+  $(toggle).checked = true;
   const y = (1.8 * radius) / KM_PER_DEG,
     x = y / Math.cos((lat * Math.PI) / 180);
   update();
@@ -68,7 +85,7 @@ function focus(i) {
 function button(text, onclick) {
   return Object.assign(document.createElement("button"), { textContent: text, onclick });
 }
-function drawSourceList() {
+function drawMarkLists() {
   const list = grid?.sources,
     latest = index.find(e => e.sources),
     recent = Date.now() - Date.parse(entry.day) < 9 * 864e5; // seven full days, then the next daily run
@@ -86,17 +103,27 @@ function drawSourceList() {
             : recent
               ? "Held back for seven full days for safety."
               : "Not available for this day.";
-  $("sourceList").replaceChildren(
-    ...(compare() ? [] : list || []).map((s, i) => {
-      const item = document.createElement("li"),
-        b = button("", () => focus(i));
-      const pin = Object.assign(document.createElement("i"), { className: "pin", textContent: i + 1 });
-      const words = Object.assign(document.createElement("span"), { textContent: `${place(s.center)}, give or take ${s.radius} km` });
-      b.append(pin, words);
-      item.append(b);
-      return item;
-    })
-  );
+  const spots = grid?.spots;
+  $("falseSpots").disabled = compare() || !spots?.length;
+  $("spotNote").textContent = compare()
+    ? "Hidden while comparing days."
+    : spots?.length
+      ? "Many aircraft, far apart in height, claimed one spot at the same moment."
+      : spots
+        ? "None found on this day."
+        : "Not checked for this day.";
+  for (const [id, toggle] of [["sourceList", "rings"], ["spotList", "falseSpots"]])
+    $(id).replaceChildren(
+      ...(compare() ? [] : marks.filter(m => m.toggle === toggle)).map(m => {
+        const item = document.createElement("li"),
+          b = button("", () => focus(m));
+        const pin = Object.assign(document.createElement("i"), { className: "pin", textContent: m.label });
+        pin.style.background = m.color;
+        b.append(pin, Object.assign(document.createElement("span"), { textContent: m.item }));
+        item.append(b);
+        return item;
+      })
+    );
   $("recent").hidden = !latest || entry.sources;
   if (latest) {
     $("recent").textContent = `See ${latest.region === entry.region ? "" : REGIONS[latest.region].name + " "}estimates for ${date(latest.day)} →`;
@@ -119,7 +146,7 @@ function drawDays() {
     if (e) {
       const input = Object.assign(document.createElement("input"), { type: "radio", name: "day", value: day, checked: e === entry });
       const percent = (100 * part(e)).toFixed(1) + "% of cells affected";
-      input.setAttribute("aria-label", `${date(day)}, ${percent}${e.sources ? ", jammer estimates available" : ""}`);
+      input.setAttribute("aria-label", `${date(day)}, ${percent}${e.sources ? ", jammer estimates available" : ""}${e.spots ? ", false positions found" : ""}`);
       label.title = `${date(day)} · ${percent}`;
       const bar = document.createElement("i");
       bar.style.height = (100 * part(e)) / top + "%";
@@ -127,6 +154,7 @@ function drawDays() {
       well.append(bar);
       label.append(input, well);
       label.classList.toggle("dot", e.sources);
+      label.classList.toggle("falsified", e.spots > 0);
     } else label.title = date(day) + " · no data";
     const number = +day.slice(8);
     label.append(Object.assign(document.createElement("b"), { textContent: number }));
@@ -174,7 +202,7 @@ function update() {
     })
   );
   $("dateTitle").textContent = both ? date(previous.day) + " → " + date(entry.day) : date(entry.day) + " · UTC";
-  drawSourceList();
+  drawMarkLists();
   message(n ? notice : "No cells meet this minimum");
   view.show(grid, options());
 }
@@ -186,6 +214,7 @@ function choose(e) {
   entry = e;
   previous = list[list.indexOf(e) + 1];
   grid = null;
+  marks = [];
   failed = false;
   worker?.terminate();
   $("region").value = entry.region;
@@ -198,6 +227,8 @@ function choose(e) {
   $("context").textContent = "";
   $("sourceNote").textContent = "";
   $("sourceList").replaceChildren();
+  $("spotNote").textContent = "";
+  $("spotList").replaceChildren();
   $("recent").hidden = true;
   handlers.onLeave();
   drawDays();
@@ -217,6 +248,7 @@ function choose(e) {
     if (data.error) return fail();
     job.terminate();
     grid = data;
+    marks = [...(grid.sources || []).map(jammerMark), ...(grid.spots || []).map(spotMark)];
     grid.byId = new Map(grid.ids.map((id, i) => [id, i * STRIDE]));
     $("compare").disabled = !data.hasPrevious;
     $("compare").checked = wantComparison && data.hasPrevious;
@@ -270,7 +302,7 @@ async function switchView() {
 $("plus").onclick = () => view?.zoom(1.6);
 $("minus").onclick = () => view?.zoom(1 / 1.6);
 $("home").onclick = () => entry && view.home();
-$("support").oninput = $("stress").onchange = $("rings").onchange = update;
+$("support").oninput = $("stress").onchange = $("rings").onchange = $("falseSpots").onchange = update;
 $("kind").onchange = () => {
   if (entry) drawDays();
   update();

@@ -74,6 +74,20 @@ try {
   await a.locator("#summary b").waitFor();
   await a.close();
 
+  // false positions are marks like the jammers: listed, selectable, and switched off on their own
+  const f = await open("?region=east_med&day=2026-12-15&kind=s");
+  assert.match(await f.locator("#spotList button").first().textContent(), /Amman, claimed by \d+ aircraft/);
+  assert.ok(await f.locator("#rings").isDisabled());
+  const marked = await pixels(f);
+  await f.uncheck("#falseSpots");
+  assert.notEqual(await pixels(f), marked);
+  await f.locator("#spotList button").first().click();
+  assert.ok(await f.isChecked("#falseSpots"));
+  const around = await f.locator("#outline").boundingBox();
+  await f.mouse.click(around.x + around.width / 2, around.y + around.height / 2);
+  assert.match(await tip(f), /False position A/);
+  await f.close();
+
   // two fingers zoom around their midpoint on the outline
   const phone = await open("?region=baltic", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), 390, "no sideways scrolling");

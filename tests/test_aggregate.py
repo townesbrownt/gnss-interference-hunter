@@ -20,17 +20,17 @@ def test_isolated_event_is_dropped_and_clustered_events_kept():
 
 def test_grid_counts_distinct_aircraft_and_affected():
     pts = pa.Table.from_pylist([
-        dict(icao="a", ts=0.0, lat=55.0, lon=20.0, event_no=1),
-        dict(icao="a", ts=10.0, lat=55.0, lon=20.0, event_no=1),
-        dict(icao="b", ts=0.0, lat=55.0, lon=20.0, event_no=None),
-        dict(icao="c", ts=0.0, lat=55.0, lon=20.0, event_no=2),  # its event was not kept
-        dict(icao="d", ts=0.0, lat=55.0, lon=20.0, event_no=1),
+        dict(icao="a", ts=0.0, lat=55.0, lon=20.0, event_no=1, shared=False),
+        dict(icao="a", ts=10.0, lat=55.0, lon=20.0, event_no=1, shared=False),
+        dict(icao="b", ts=0.0, lat=55.0, lon=20.0, event_no=None, shared=False),
+        dict(icao="c", ts=0.0, lat=55.0, lon=20.0, event_no=2, shared=False),  # its event was not kept
+        dict(icao="d", ts=0.0, lat=55.0, lon=20.0, event_no=1, shared=True),
     ])
     kept = pa.Table.from_pylist([dict(icao="a", event_no=1, label="jamming"), dict(icao="d", event_no=1, label="spoofing")])
     daily, hourly = grid(pts, kept)
     row = daily.to_pylist()[0]
     assert daily.num_rows == 1 and (row["n_aircraft"], row["n_affected"], row["n_jamming"], row["n_spoofing"]) == (4, 2, 1, 1)
-    assert hourly.num_rows == 1
+    assert hourly.num_rows == 1 and row["n_shared"] == 1
 
 
 def test_lone_spoofing_label_becomes_unknown():
@@ -47,7 +47,7 @@ def test_lone_spoofing_label_becomes_unknown():
 
 
 def test_grid_drops_points_of_other_dates():
-    pts = pa.Table.from_pylist([dict(icao="a", ts=t, lat=55.0, lon=20.0, event_no=None) for t in (86399.0, 86400.0)])
+    pts = pa.Table.from_pylist([dict(icao="a", ts=t, lat=55.0, lon=20.0, event_no=None, shared=False) for t in (86399.0, 86400.0)])
     kept = pa.Table.from_pylist([dict(icao="z", event_no=1, label="jamming")])
     daily, _ = grid(pts, kept, day="1970-01-01")
     assert [str(p) for p in daily.column("period").to_pylist()] == ["1970-01-01"]
@@ -57,7 +57,7 @@ def test_hourly_visits_carry_all_labels_and_deduplicate_each_day():
     import h3
 
     pts = pa.Table.from_pylist([
-        dict(icao=name, ts=float(t), lat=55.0, lon=20.0, event_no=event)
+        dict(icao=name, ts=float(t), lat=55.0, lon=20.0, event_no=event, shared=False)
         for name, t, event in [("a", 1, 1), ("a", 100, 2), ("a", 3600, 1),
                                ("b", 40, 3), ("c", 64, None), ("a", 86400, 2)]
     ])

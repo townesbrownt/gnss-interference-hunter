@@ -18,7 +18,8 @@ export const deltaScale = [
   ["≥+10", "#a82c1a", 0.1 - NONE],
 ];
 export const classify = (scale, value) => scale.findLastIndex(([, , from]) => value >= from);
-export const PAPER = { sea: "#bcd8d0", land: "#f1ecd9", coast: "#77978a", ink: "#122721", source: "#551854" };
+export const PAPER = { sea: "#bcd8d0", land: "#f1ecd9", coast: "#77978a", ink: "#122721", spot: "#ae4419",
+  source: "#551854" };
 
 export function coastline(polygons) {
   const land = new Path2D();

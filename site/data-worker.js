@@ -15,12 +15,16 @@ async function read({ region, day }, sources = false) {
     });
   }
   if (data.region !== region || data.day !== day || data.res !== 6) throw Error("Unexpected grid");
-  return data.cells;
+  const spots = data.spots?.map(({ cell, aircraft }) => {
+    if (h3.getResolution(cell) !== 6 || aircraft < 4) throw Error("Invalid spot");
+    return { center: h3.cellToLatLng(cell), aircraft };
+  });
+  return { cells: data.cells, spots }; // days processed before the check have no spots
 }
 
 onmessage = async ({ data: { entry, previous } }) => {
   try {
-    const [{ packCounts, indexCounts }, cells, before, sources] = await Promise.all([
+    const [{ packCounts, indexCounts }, { cells, spots }, before, sources] = await Promise.all([
       import("./coverage.mjs"),
       read(entry),
       previous ? read(previous).catch(() => null) : null,
@@ -40,9 +44,9 @@ onmessage = async ({ data: { entry, previous } }) => {
       }
     });
     offsets[ids.length] = p;
-    const counts = packCounts(ids, cells, before || {}),
+    const counts = packCounts(ids, cells, before?.cells || {}),
       tables = indexCounts(counts);
-    postMessage({ ids, counts, tables, offsets, vertices, sources, hasPrevious: !!before }, [
+    postMessage({ ids, counts, tables, offsets, vertices, sources, spots, hasPrevious: !!before }, [
       counts.buffer,
       offsets.buffer,
       vertices.buffer,

@@ -6,14 +6,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from gnss_hunter.export import export, export_sources
+from gnss_hunter.export import _spots, export, export_sources
 
 
 def grid(tmp_path, res=6):
     c1, c2 = h3.latlng_to_cell(55.0, 20.0, res), h3.latlng_to_cell(56.0, 21.0, res)
     f = tmp_path / "grid" / "baltic" / "2026-12-15-daily-res6.parquet"
     f.parent.mkdir(parents=True)
-    pq.write_table(pa.table({"cell": [c1, c2], "n_aircraft": [10, 2], "n_affected": [4, 1], "n_jamming": [3, 1], "n_spoofing": [1, 0]}), f)
+    pq.write_table(pa.table({"cell": [c1, c2], "n_aircraft": [10, 2], "n_affected": [4, 1], "n_jamming": [3, 1], "n_spoofing": [1, 0], "n_shared": [5, 0]}), f)
     return f, c1
 
 
@@ -21,9 +21,15 @@ def test_export_writes_cells_with_enough_aircraft_and_index(tmp_path):
     f, c1 = grid(tmp_path)
     out = export(f, tmp_path / "site", today=dt.date(2026, 12, 17))
     assert json.loads(out.read_text())["cells"] == {c1: [10, 4, 3, 1]}
+    assert json.loads(out.read_text())["spots"] == [{"cell": c1, "aircraft": 5}]
     export(f, tmp_path / "site", today=dt.date(2026, 12, 17))  # re-export does not duplicate the index entry
     assert json.loads((tmp_path / "site/data/index.json").read_text()) == [
-        {"region": "baltic", "day": "2026-12-15", "sources": False, "counts": [1, 1, 1, 1]}]
+        {"region": "baltic", "day": "2026-12-15", "sources": False, "counts": [1, 1, 1, 1], "spots": 1}]
+
+
+def test_nearby_shared_cells_are_one_spot():
+    a, b, c, d = (h3.latlng_to_cell(lat, 36.0, 6) for lat in (31.7, 31.8, 33.0, 34.0))
+    assert _spots({a: 38, b: 20, c: 6, d: 3}) == [{"cell": a, "aircraft": 38}, {"cell": c, "aircraft": 6}]
 
 
 def test_export_refuses_days_inside_the_delay(tmp_path):

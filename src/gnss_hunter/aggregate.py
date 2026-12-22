@@ -56,7 +56,8 @@ select lower(hex(cell)) as cell, {period} as period,
     count({distinct}icao) as n_aircraft,
     count({distinct}icao) filter (where affected) as n_affected,
     count({distinct}icao) filter (where jam) as n_jamming,
-    count({distinct}icao) filter (where spoof) as n_spoofing
+    count({distinct}icao) filter (where spoof) as n_spoofing,
+    count({distinct}icao) filter (where shared) as n_shared
 from visits group by cell, {period} order by all
 """
 
@@ -76,7 +77,7 @@ def region_day(parquet_path, mlat_path=None, **overrides):
 
 
 def grid(pts, kept_events, res=RES, day=None):
-    """Return (daily, hourly) per-cell aircraft counts, all affected and by label. pts: icao, ts, lat, lon, event_no.
+    """Return (daily, hourly) per-cell aircraft counts, all affected by label, and claiming a shared spot. pts: from region_day.
 
     day (YYYY-MM-DD) drops points of other UTC dates: a trace can end at exactly 00:00:00 of the next day.
     """
@@ -88,7 +89,7 @@ def grid(pts, kept_events, res=RES, day=None):
     coords = map(h3.latlng_to_cell, pts["lat"].to_numpy(), pts["lon"].to_numpy(), repeat(res))
     cells = np.fromiter(coords, dtype=np.uint64, count=len(pts))
     with connect() as con:
-        raw = pts.select(["icao", "ts", "event_no"]).append_column("cell", pa.array(cells))
+        raw = pts.select(["icao", "ts", "event_no", "shared"]).append_column("cell", pa.array(cells))
         con.register("raw", raw)
         con.register("kept", kept_events.select(["icao", "event_no", "label"]))
         # One row per aircraft, cell and UTC hour. Keep independent event flags. A flight can
@@ -96,7 +97,8 @@ def grid(pts, kept_events, res=RES, day=None):
         con.execute("""create temp table visits as
                        select r.cell, r.icao, date_trunc('hour', to_timestamp(r.ts) at time zone 'UTC') as hour,
                               bool_or(k.icao is not null) as affected, bool_or(k.label = 'jamming') as jam,
-                              bool_or(k.label = 'spoofing') as spoof
+                              bool_or(k.label = 'spoofing') as spoof,
+                              bool_or(k.label = 'spoofing' and r.shared) as shared
                        from raw r left join kept k using (icao, event_no)
                        group by all""")
         daily = con.sql(GRID.format(period="cast(hour as date)", distinct="distinct ")).to_arrow_table()
