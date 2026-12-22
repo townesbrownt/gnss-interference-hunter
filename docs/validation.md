@@ -310,7 +310,7 @@ How often airborne aircraft shared one cell of about 1 km within the same 10 sec
 | The same offset reached over 10-60 minutes | 0.698 / 0.996 | 0.045 / 0.548 | 374 |
 | Every aircraft sent to one spot | 0.944 / 1.000 | 0.838 / 0.893 | 179 |
 
-  - Slow drift is missed mostly by design: a false position counts only once it is 10 km from MLAT, and many aircraft leave the area first.
+  - Of the 113 aircraft missed under slow drift, 80 never got 10 km from their true position, the distance the detector needs, and 19 were beyond it for less than the 60 seconds it needs.
   - Without MLAT, two aircraft are labelled spoofing even with no spoofer. They are most of the false labels in that column.
   - The first row replaces the earlier 0.949 / 0.994. The spoofer positions are drawn from the region box, which was widened on December 18, so the same seed now places them elsewhere. The Baltic day itself still uses the smaller box.
 - **Not shown.** Precision against a ground truth on real days, which does not exist here. The thresholds were chosen on these same eight region-days, so new days are the real test. The rule says nothing about where the spoofer is.
