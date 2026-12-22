@@ -14,7 +14,7 @@
 {"region":"east_med","day":"2026-12-17","sources":false,"counts":[7454,1059,1043,0],"spots":0},
 {"region":"black_sea","day":"2026-12-17","sources":false,"counts":[4225,2479,2414,0],"spots":0},
 {"region":"baltic","day":"2026-12-17","sources":false,"counts":[17268,11401,11233,0],"spots":0},
-{"region":"middle_east","day":"2026-12-16","sources":false,"counts":[5988,2263,2157,0],"spots":0},
+{"region":"middle_east","day":"2026-12-16","sources":false,"counts":[5988,2264,2140,125],"spots":5},
 {"region":"east_med","day":"2026-12-16","sources":false,"counts":[7835,865,831,0],"spots":0},
 {"region":"black_sea","day":"2026-12-16","sources":false,"counts":[4332,2634,2527,0],"spots":0},
 {"region":"baltic","day":"2026-12-16","sources":false,"counts":[16458,10220,9889,0],"spots":0},
