@@ -238,3 +238,7 @@ A scaled map can look soft until 130 ms of wheel inactivity. Then rebuild at the
 A long drag can use up the margin around a cached map. After the view has moved through 22% of that margin and is moving outward, project the displacement to 130% of the margin. This gives the worker time to draw an overlapping view. These are heuristics. Keep the visible crop unchanged until the existing image runs out. Recheck the exact crop before using the prediction.
 
 The worker uses the same renderer, coastline, selected public counts and filters. No new map data is fetched. One in-flight render and one prepared bitmap limit speculative work. The extra copy of the grid and raster memory buy time on the main thread. Discard stale results using a generation number and close unused bitmaps. A full tile pyramid would need more cache management. Sudden jumps, unsupported browsers and missed predictions can still use the existing synchronous draw. Zoom retains its separate refinement step. The street layer and publication controls are unchanged.
+
+## 2026-12-21 · Repository navigation
+
+Keep the current capabilities and limitations at the top of the README and link each component to its checks in the [developer guide](../CONTRIBUTING.md). Keeping the existing paths preserves the export destinations, map URLs and scheduled publishing job. Moving working files into new folders would have coupled a documentation change to deployment. The changelog records what changed. Readers can use the current guide without reconstructing the implementation from that history.
