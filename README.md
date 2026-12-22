@@ -61,7 +61,8 @@ The evaluation below uses December 15, 2026 observations unless otherwise noted.
 | Agreement with [gpsjam.org](https://gpsjam.org/) per res-4 hexagon (rank correlation) | Baltic 0.67, Black Sea 0.66, Eastern Mediterranean 0.69, Middle East 0.64 |
 | gpsjam's hexagons over 10% affected that we also put over 10% | Baltic 59 of 59; other three regions 65 of 80 |
 | Synthetic jammers planted in real traffic (20 trials) | recall 0.970, precision 0.986 |
-| Synthetic spoofers with MLAT (10 trials) | recall 0.949, precision 0.994; 0 false spoofing labels without a spoofer |
+| Synthetic spoofers, Baltic traffic with MLAT (10 trials each) | recall 0.92 for a sudden offset, 0.70 for a slow drift, 0.94 for many aircraft sent to one spot; precision 0.996 or better; 0 false spoofing labels without a spoofer |
+| The same without MLAT, as in the Middle East | recall 0.84 for one shared spot, but only 0.10 for a sudden offset and 0.05 for a slow drift |
 | Several jammers at once, as on the map (160 synthetic days, position fit not tuned on them) | median error 4.7 and 6.2 km across the Baltic, 9.1 and 9.6 km near St Petersburg, where aircraft are tracked from one side only; 1 of 84 reported sources false; 27 of 32 findable jammers found across the Baltic, about half in the St Petersburg runs |
 | Jammer position from aircraft (40 synthetic trials) | median error 2.7 km, 90th percentile 6.6 km; 95% ellipse held the truth in 19 of 20 held-out trials |
 | Real events kept on the day | 3,035 jamming, 126 unknown, 116 spoofing (45 in the Eastern Mediterranean, 71 in the Middle East, none in the Baltic or Black Sea) |

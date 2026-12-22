@@ -8,6 +8,7 @@ Progress log for the project, newest first. One entry per working session or mil
 - The atlas has a "False positions" list and lettered markers next to the likely jammers. Published days carry a `spots` list. Seven of the eight local region-days were exported again. Older days say "Not checked".
 - A Play button steps through a region's days.
 - Fixed switching between outline and streets while a day or the map was loading, retrying a failed day, and inspecting a cell on streets from the keyboard.
+- `spoofing_eval.py` also tests slow drift and one shared target, each with and without MLAT.
 - `be_gentle` never lowered the priority on 64-bit Windows. It does now, and a test checks it.
 
 ## 2026-12-22 · One atlas

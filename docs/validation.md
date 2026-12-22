@@ -302,4 +302,15 @@ How often airborne aircraft shared one cell of about 1 km within the same 10 sec
 - **Eastern Mediterranean, December 15.** The crowds sit 0.8 km from the reference point of Queen Alia airport, Amman, at 07:58-08:03 and 11:41-11:57 UTC. They reach 16 aircraft at once, at 450 to 41,000 ft, with a median reported ground speed of 1 kt. OPSGROUP's 2024 working group report, built on pilot reports, says the usual false position in this area moved from Beirut to this airport in August 2024 (https://ops.group/dashboard/wp-content/uploads/2024/09/GPS-Spoofing-Technical-Guide-WG2024-OG2.pdf). That is independent support for the place, not for this day.
 - **Middle East.** Several false spots around the Gulf, up to 22 aircraft at once. No public report for these two days was found.
 - **Results that changed.** Aircraft counts per cell are identical to the published files for the seven days exported again. Affected, jamming or spoofing counts changed in 131, 247 and 36 cells on the three days with crowds and in none on the other four. Baltic December 15 was not exported again, because the local copy uses the older, smaller box.
-- **Not shown.** Precision against a ground truth, which does not exist here. The thresholds were chosen on these same eight region-days, so new days are the real test. The rule says nothing about where the spoofer is.
+- **Synthetic spoofers.** `uv run python scripts/spoofing_eval.py data/parquet/baltic/2026-12-15.parquet 10 0`, 10 random spoofers of each kind in cleaned Baltic traffic, scored per aircraft:
+
+| Kind | With MLAT: recall / precision | Without MLAT: recall / precision | Spoofed aircraft |
+| --- | --- | --- | --- |
+| Sudden offset of 20-150 km | 0.917 / 0.997 | 0.095 / 0.600 | 315 |
+| The same offset reached over 10-60 minutes | 0.698 / 0.996 | 0.045 / 0.548 | 374 |
+| Every aircraft sent to one spot | 0.944 / 1.000 | 0.838 / 0.893 | 179 |
+
+  - Slow drift is missed mostly by design: a false position counts only once it is 10 km from MLAT, and many aircraft leave the area first.
+  - Without MLAT, two aircraft are labelled spoofing even with no spoofer. They are most of the false labels in that column.
+  - The first row replaces the earlier 0.949 / 0.994. The spoofer positions are drawn from the region box, which was widened on December 18, so the same seed now places them elsewhere. The Baltic day itself still uses the smaller box.
+- **Not shown.** Precision against a ground truth on real days, which does not exist here. The thresholds were chosen on these same eight region-days, so new days are the real test. The rule says nothing about where the spoofer is.

@@ -23,7 +23,7 @@ Each phase is small enough to finish in one session and ends with a check-in wit
 
 ## Open after M5
 - Source locations outside the Baltic (needs a model for aircraft that vanish where there is no MLAT).
-- Spoofing by slow drag-off: not yet measured.
+- Spoofing by slow drag-off or a fixed offset is almost invisible without MLAT (recall 0.05 and 0.10). Needs another independent check, such as speed or heading against position.
 - Combining several days for the source fit: in progress, not published.
 - Thin out old map days in git within about 2 years (about 320 MB a year at four regions).
 
