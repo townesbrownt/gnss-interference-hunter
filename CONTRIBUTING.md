@@ -10,7 +10,8 @@ Start with the [atlas and scope](README.md). The [plan](docs/plan.md) separates 
 | Event and coverage counts | [Detection](src/gnss_hunter/detect.py) and [aggregation](src/gnss_hunter/aggregate.py) | [Event tests](tests/test_detect.py) and [grid tests](tests/test_aggregate.py) |
 | Location hypotheses | [Source fitting](src/gnss_hunter/sources.py) | [Source tests](tests/test_sources.py) and [validation](docs/validation.md) |
 | Publication | [Export gate](src/gnss_hunter/export.py) and [site workflow](.github/workflows/site.yml) | [Publication tests](tests/test_export.py) |
-| Map interaction | [Overview](site/atlas.mjs), [renderer](site/render.mjs), [worker](site/predict.mjs) and [street view](site/detail.html) | [Coverage tests](tests/coverage.test.mjs) and [worker tests](tests/worker.test.mjs) |
+| Page, controls and wording | [Atlas](site/atlas.mjs), [regions and place names](site/places.mjs) and [styles](site/atlas.css) | [Site tests](tests/site.test.mjs) and [browser checks](scripts/check_site.mjs) |
+| Map drawing | [Outline](site/outline.mjs), [streets](site/streets.mjs) and the [scales and painter](site/render.mjs) | [Coverage tests](tests/coverage.test.mjs) and [browser checks](scripts/check_site.mjs) |
 
 ## Verify a change
 
@@ -19,8 +20,18 @@ Use Python 3.11 or newer, uv and a recent Node.js. Run from the repository root.
 ```sh
 uv sync --locked
 uv run pytest -q -rs
-node --test tests/coverage.test.mjs tests/worker.test.mjs
+node --test tests/coverage.test.mjs tests/site.test.mjs
 ```
+
+The same commands run on GitHub for every code change. With the site served and playwright-core installed in a folder, `node scripts/check_site.mjs http://127.0.0.1:8000/ FOLDER` clicks through every region-day and control with the network blocked. Add `--online` to cover the street view.
+
+## Add a feature without adding a second way to do it
+
+- **Detection and fitting.** Start from `aggregate.region_day`, which returns the events, the kept events and all points. Distances, horizons and units live in [geo.py](src/gnss_hunter/geo.py). Synthetic tests run through [trials.py](scripts/trials.py), so they use the same pipeline as real days.
+- **Page controls.** `atlas.mjs` owns choices, loading and wording. A control changes `options()`, and both views draw from it. A feature that works over only one background is unfinished.
+- **Map views.** Both implement the interface at the top of `atlas.mjs`. Neither loads data or writes text.
+- **Colors.** Class limits and map colors are defined once in `render.mjs`. Green is for controls, yellow to dark red for affected aircraft, and purple only for likely jammers.
+- **Published data.** `export.py` decides what is public. The page shows a source layer wherever the index lists one, with no region names in the page code.
 
 For map changes, [serve the bundled site](README.md#quick-start). Check dates, filters and comparison mode. [Pan and zoom](scripts/bench_pan.mjs) and [long drags](scripts/bench_travel.mjs) have separate benchmarks. Record the dataset and environment for new timings.
 

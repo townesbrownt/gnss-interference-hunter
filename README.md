@@ -12,13 +12,13 @@ A daily atlas of where aircraft report degraded satellite navigation. The pipeli
 
 **Current status** · The Baltic, Black Sea, Eastern Mediterranean and Middle East maps update on a delayed schedule. Colored cells describe aircraft reports. Source estimates are uncertain hypotheses and are published only for the Baltic. Blank areas can reflect insufficient coverage.
 
-[Daily atlas](https://townesbrownt.github.io/gnss-interference-hunter/) · [Street map](https://townesbrownt.github.io/gnss-interference-hunter/detail.html) · [Latest refresh and deployment](https://github.com/townesbrownt/gnss-interference-hunter/actions/workflows/site.yml)
+[Interference atlas](https://townesbrownt.github.io/gnss-interference-hunter/) · [With streets](https://townesbrownt.github.io/gnss-interference-hunter/?view=streets) · [Latest refresh and deployment](https://github.com/townesbrownt/gnss-interference-hunter/actions/workflows/site.yml)
 
 ## Start here
 
 | Goal | Where to start |
 | --- | --- |
-| Explore the map | Choose a region and date, raise the minimum aircraft count and compare the preceding available date. |
+| Explore the map | Choose a region and a day on the strip, compare it with the day before, or select a likely jammer. Every control works over the outline and over streets. |
 | Run offline | [Quick start](#quick-start) uses the bundled atlas and published grids. No archive download is required. |
 | Understand the implementation | [Pipeline](#pipeline) · [Python package](src/gnss_hunter/) · [Atlas](site/atlas.mjs) · [Public data format](docs/schema.md) |
 | Check the evidence | [Results](#evidence) · [Validation and limitations](docs/validation.md) · [Verification guide](CONTRIBUTING.md) |
@@ -35,7 +35,7 @@ Run this command from the repository root, then open [the local atlas](http://12
 python -m http.server 8000 --bind 127.0.0.1 --directory site
 ```
 
-The overview includes a local basemap. The detailed street view uses online tiles. The maps use [adsb.lol](https://www.adsb.lol/) aircraft data under the [Open Database License](https://opendatacommons.org/licenses/odbl/1.0/).
+The outline view works offline. The street view uses online tiles. The maps use [adsb.lol](https://www.adsb.lol/) aircraft data under the [Open Database License](https://opendatacommons.org/licenses/odbl/1.0/).
 
 **Read a change in context.** Pick a region and date. Raise the minimum aircraft count to hide poorly sampled areas. Compare with the preceding available date to see changes in percentage points for cells that meet that minimum on both dates. Check sensitivity to see which changes keep their direction if one aircraft on each date was misclassified. Blank space means insufficient published coverage. Gray in the sensitivity view includes changes too small to pass the check.
 
@@ -44,7 +44,7 @@ The overview includes a local basemap. The detailed street view uses online tile
 1. [Ingest](src/gnss_hunter/ingest.py) streams one observation day and keeps regional samples locally.
 2. [Detection](src/gnss_hunter/detect.py) separates suspected jamming, suspected spoofing and unknown events. [Aggregation](src/gnss_hunter/aggregate.py) counts aircraft by cell.
 3. [Source fitting](src/gnss_hunter/sources.py) evaluates possible origins and uncertainty. [Export](src/gnss_hunter/export.py) applies the publication rules.
-4. The [atlas](site/atlas.mjs) displays only release files. A [background worker](site/predict.mjs) prepares overlapping views for smoother panning.
+4. The [atlas](site/atlas.mjs) displays only release files, over a [local outline](site/outline.mjs) or [online streets](site/streets.mjs).
 
 ## Publishing policy
 
@@ -73,7 +73,7 @@ What these do not show: synthetic tests reuse the signs the detector looks for, 
 <details>
 <summary>Software performance and reproduction commands</summary>
 
-**Measured software costs.** On a Baltic day with independent MLAT data, extracting both events and eligible points fell from 0.761 to 0.399 seconds on one Windows PC. This excludes ingestion, source fitting and publishing. Run `uv run python scripts/bench_pass.py data/parquet/baltic/2026-12-15.parquet` with both input files present. For a wider comparison, `uv run python scripts/bench_grid.py data/parquet/baltic/2026-12-15.parquet` reads local Parquet, corroborates events and builds both grids in memory. Median time fell from 1.285 to 0.738 seconds, including extraction. For the atlas counters, `node scripts/bench_coverage.mjs baltic 2026-12-17` compares the index with direct cell scans. See [validation](docs/validation.md) for the timing limits.
+**Measured software costs.** Counting cells for the atlas uses a small index instead of a scan. `node scripts/bench_coverage.mjs baltic 2026-12-17` checks the index against direct scans and times both. Earlier pipeline timings, and the commit that can repeat them, are in [validation](docs/validation.md).
 
 </details>
 
@@ -107,4 +107,4 @@ Aircraft data from [adsb.lol](https://www.adsb.lol/), licensed under the [Open D
 
 ## License
 
-Code is MIT licensed (see [LICENSE](LICENSE)). Aircraft data is ODbL 1.0 from adsb.lol. The atlas uses Natural Earth boundaries via world-atlas. Bundled h3-js and font notices are in `site/vendor/`. The detailed view credits OpenFreeMap, OpenMapTiles and OpenStreetMap contributors.
+Code is MIT licensed (see [LICENSE](LICENSE)). Aircraft data is ODbL 1.0 from adsb.lol. The atlas uses Natural Earth boundaries via world-atlas. Bundled h3-js and font notices are in `site/vendor/`. The street view credits OpenFreeMap, OpenMapTiles and OpenStreetMap contributors.

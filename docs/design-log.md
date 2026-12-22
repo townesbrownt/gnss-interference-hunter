@@ -242,3 +242,17 @@ The worker uses the same renderer, coastline, selected public counts and filters
 ## 2026-12-21 · Repository navigation
 
 Keep the current capabilities and limitations at the top of the README and link each component to its checks in the [developer guide](../CONTRIBUTING.md). Keeping the existing paths preserves the export destinations, map URLs and scheduled publishing job. Moving working files into new folders would have coupled a documentation change to deployment. The changelog records what changed. Readers can use the current guide without reconstructing the implementation from that history.
+
+## 2026-12-22 · One atlas with two backgrounds
+- Decision: the street map stops being its own page and becomes a background choice inside the atlas. `atlas.mjs` owns the controls, loading and wording. `outline.mjs` and `streets.mjs` only draw, and share one interface. `detail.html` redirects, so old links keep their region and day.
+- Why: Townes found that features felt added on rather than part of one product. The two pages each had their own regions, dates, city list, data worker, color scale, control layout and names for the same thing ("estimated source areas" and "likely jammers"). Comparison existed only on one and the jammer list only on the other. Shared styles alone would have hidden that and left every new feature to be built twice.
+- Look: the atlas style. It matches Townes's reference images, reads well in daylight and prints, and needs no network. Purple is reserved for likely jammers. The Lagoon, Copper and Glacier themes and the animated ring went with the old page, since each would have needed a second set of class colors that stay readable on both backgrounds.
+- The day menu became a strip with one column per calendar day, so gaps in the data are visible. Its bars come from four counts per day that `export` now adds to the index, computed from the already public file.
+- Class limits are data, read by both the canvas painter and the MapLibre style, so a cell cannot have different colors in the two views.
+- MapLibre is loaded only when streets are chosen, with integrity hashes. Rejected: bundling it (about 800 KB for an optional view); one WebGL map for everything (the page would stop working offline).
+
+## 2026-12-22 · One path through the pipeline
+- Decision: `aggregate.region_day` is the only way to get events and points, for the daily job, the source fit and every synthetic test. The separate `detect` and `points` queries, the `detect` command and two benchmarks that kept old code alive are gone.
+- Why: the old `detect` command wrote uncorroborated events over the corroborated file of the same name. The evaluation scripts each had their own copy of the pipeline and left temporary files behind.
+- Distances and radio horizon moved to `geo.py`. The real source fit used to import them from the module that makes synthetic jammers.
+- GitHub now runs the tests on code changes. Before, a broken change could reach the daily job untested.

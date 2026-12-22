@@ -2,6 +2,13 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-22 · One atlas
+
+- The street map is now a background inside the atlas. Region, day, event type, comparison, sensitivity, minimum aircraft and likely jammers work the same over both. Old street map links redirect.
+- Days are picked on a strip that shows how widespread the trouble was, which days have jammer estimates and which are missing. Links keep the region, day, event type and background. Two fingers zoom the outline.
+- One path through detection for the daily job, the source fit and the synthetic tests, with identical results. Shared distance code in `geo.py`. The `detect` command and two retired benchmarks were removed.
+- Tests run on GitHub for code changes. `scripts/check_site.mjs` checks the page in a browser.
+
 ## 2026-12-22: Plain-language introduction restored
 - README opens again with the non-technical pitch from 2026-12-19, above the current status and links.
 

@@ -243,13 +243,13 @@ Corner rows count sources in the corner only. Errors are for sources within 50 k
 
 ## 2026-12-20 · Extraction and interface checks
 
-Run from the repo root with the existing local day and its MLAT counterpart.
+Run from the repo root with the existing local day and its MLAT counterpart. The first two scripts compared the new code with the code it replaced. Both were removed on December 22 with that old code; check out c898d87 to repeat them.
 
 ```sh
 uv run python scripts/bench_pass.py data/parquet/baltic/2026-12-15.parquet
 uv run python scripts/bench_grid.py data/parquet/baltic/2026-12-15.parquet
 uv run pytest -q
-node --test tests/coverage.test.mjs tests/worker.test.mjs
+node --test tests/coverage.test.mjs tests/site.test.mjs
 node scripts/bench_coverage.mjs baltic 2026-12-17
 ```
 
@@ -275,3 +275,9 @@ One run per layout on this PC. All four revised series had a 6.2 ms 95th percent
 Run `node scripts/bench_travel.mjs BASE_URL TOOLKIT_DIRECTORY` against the served site with playwright-core and Chrome. At 1280 × 940 the script zooms five steps into the December 18 Baltic grid, captures a pointer and makes five 38-step movements with reversals. It alternates which path goes first over three pairs. Hiding OffscreenCanvas selects the synchronous fallback. The benchmark counts distinct predicted images drawn and checks sampled pixels against a redraw, reset, switching comparisons and jumping past the previous view after a date change.
 
 In local headless Chrome the fallback exceeded the 60 Hz frame budget in 24 of 597 animation intervals. Prediction exceeded it in 3 of 574. Intervals over 25 ms went from 18 to zero. The worst intervals were 28.6 and 24.3 ms respectively. Each predictive run used nine prepared views. The 95th percentile stayed near 6.2 ms. The benefit was concentrated at the borders. Browser scheduling changes the number of animation intervals during identical pointer paths. This measures one computer and gesture pattern, excluding page load, physical input latency and the detailed street map.
+
+## One page and shared code · December 22
+
+- **Results unchanged by the Python cleanup.** Events, daily grids and hourly grids for all eight local region-days (four regions, December 10 and 15) were compared table by table before and after, as were the Baltic source fits for both days. No row, position or radius differed. Short runs of `injection_eval.py`, `spoofing_eval.py`, `localization_eval.py` and `sources_eval.py` with fixed seeds printed identical text.
+- **Browser checks.** `scripts/check_site.mjs` loaded all 35 published region-days and compared each headline with the index. It also covers jammer selection, comparison, sensitivity, reset, keyboard day changes, fast day changes, pinch zoom, the redirect from the old street page and the offline fallback.
+- **Panning.** `bench_pan.mjs` gave a 6.1 ms median interval for dragging and for wheel zoom at 1280 and 390 pixels, with none of the 240 measured intervals above 25 ms, in headless desktop Chrome. A physical phone has not been tested.
