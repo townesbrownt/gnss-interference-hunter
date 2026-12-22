@@ -83,6 +83,8 @@ try {
   assert.notEqual(await pixels(f), marked);
   await f.locator("#spotList button").first().click();
   assert.ok(await f.isChecked("#falseSpots"));
+  await f.locator("#spotList button").first().press("Enter");
+  assert.equal(await f.evaluate(() => document.activeElement.closest("ol")?.id), "spotList", "the keyboard keeps its place");
   const around = await f.locator("#outline").boundingBox();
   await f.mouse.click(around.x + around.width / 2, around.y + around.height / 2);
   assert.match(await tip(f), /False position A/);
@@ -91,7 +93,7 @@ try {
   // playback goes through every day in order, and stops when someone chooses a day
   const m = await open("?region=black_sea&day=2026-12-18");
   await m.click("#play");
-  await m.waitForFunction(() => document.querySelector("#play").textContent === "Play", null, { timeout: 20000 });
+  await m.waitForFunction(() => document.querySelector("#play").textContent === "Play days", null, { timeout: 20000 });
   const last = index.find(e => e.region === "black_sea").day;
   assert.ok(m.url().includes(last), "playback ends on the newest day");
   await m.click("#play");

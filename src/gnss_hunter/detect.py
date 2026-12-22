@@ -7,8 +7,8 @@ Each airborne point gets up to five flags:
             (readsb's stale positions, flags & 1, are skipped: each false jump on 2026-12-15 started at one)
   mismatch  the reported position is over MLAT_KM from an independent MLAT fix (adsb.lol's mlatonly
             release) for at least MLAT_RUN of the MLAT_WIN matched points around it; needs mlat_path
-  shared    SHARED_N or more aircraft report the same spot (about 1 km) in the same SHARED_S seconds, at heights
-            over SHARED_FT apart (so not a formation). Real traffic does not do this; receivers fed one false signal do. Needs no MLAT and no jump
+  shared    SHARED_N or more aircraft report the same spot (about 1 km) in the same SHARED_S seconds, spread over
+            more than SHARED_FT in height (so not a formation). Real traffic does not do this; receivers fed one false signal do. Needs no MLAT and no jump
 Flagged points of one aircraft less than MERGE_GAP_S apart form one event. Labels:
   spoofing  SHARED_RUN or more shared points, at any integrity; or a sustained MLAT mismatch while the aircraft still claimed good integrity (it trusts a false
             position), or, where no MLAT fix covers the event, a jump out and back (2+ jumps) with good

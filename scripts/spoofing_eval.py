@@ -19,7 +19,8 @@ import numpy as np
 import pyarrow.parquet as pq
 
 from gnss_hunter.aggregate import region_day
-from gnss_hunter.detect import mlat_file
+from gnss_hunter.detect import PARAMS, mlat_file
+from gnss_hunter.geo import ground_km
 from gnss_hunter.ingest import REGIONS, be_gentle
 from gnss_hunter.inject import Spoofer, clean, spoof
 from trials import aircraft_hit, pooled, run_table
@@ -30,14 +31,22 @@ trials = int(sys.argv[2]) if len(sys.argv) > 2 else 10
 rng = np.random.default_rng(int(sys.argv[3]) if len(sys.argv) > 3 else 0)
 lat0, lat1, lon0, lon1 = REGIONS[Path(day).parent.name]
 base = clean(pq.read_table(day))
-t_start = base.column("ts").to_numpy().min()
+times, icao = base.column("ts").to_numpy(), np.array(base.column("icao").to_pylist())
+t_start = times.min()
+why = Counter()  # why slow drift goes unnoticed
 
 
 def run(spoofers, seed, with_mlat=True):
     t, hit, mlat = spoof(base, spoofers, seed=seed)
     ev = run_table(t, mlat if with_mlat else None)[0].to_pylist()
     det = {e["icao"] for e in ev if e["label"] == "spoofing"}
-    return aircraft_hit(t, hit, 3), det, Counter(e["label"] for e in ev)
+    truth = aircraft_hit(t, hit, 3)
+    if with_mlat and any(s.drift_s for s in spoofers):
+        km = ground_km(*(x.column(k).to_numpy() for x in (base, t) for k in ("lat", "lon")))
+        for a in truth - det:
+            ts = times[hit & (icao == a) & (km > PARAMS["MLAT_KM"])]
+            why["never far enough" if not len(ts) else "too briefly" if np.ptp(ts) < PARAMS["MIN_SPOOF_S"] else "other"] += 1
+    return truth, det, Counter(e["label"] for e in ev)
 
 
 def step():
@@ -68,6 +77,8 @@ for name, make in (("step", step), ("slow drift", drift), ("one shared target", 
         print(f"{name} {k}: range {s.range_km:.0f} km | truth {len(truth)}, detected with MLAT {rows[True][-1][1]}, without {rows[False][-1][1]}", flush=True)
     for with_mlat, r in rows.items():
         print(f"{name}, {'with' if with_mlat else 'without'} MLAT, {pooled(r, trials)}")
+print(f"slow drift missed with MLAT: {why['never far enough']} never {PARAMS['MLAT_KM']:.0f} km from their true position, "
+      f"{why['too briefly']} for under {PARAMS['MIN_SPOOF_S']} s, {why['other']} other")
 
 mlat = mlat_file(day)
 if mlat:

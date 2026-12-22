@@ -84,17 +84,22 @@ export async function createStreets(host, { onInspect, onMark, onLeave }) {
     markers = [];
   function drawCells(next) {
     worker?.terminate();
-    map.getSource("cells").setData(EMPTY);
-    if (url) URL.revokeObjectURL(url);
-    url = null;
-    if (!next) return;
+    const clear = () => {
+      map.getSource("cells").setData(EMPTY);
+      if (url) URL.revokeObjectURL(url);
+      url = null;
+    };
+    if (!next) return clear();
+    // The cells on screen stay until the new ones are ready, about a quarter of a second.
     const job = (worker = new Worker("cells-worker.js"));
     job.onmessage = ({ data }) => {
       job.terminate();
       if (worker !== job) return;
+      if (url) URL.revokeObjectURL(url);
       url = URL.createObjectURL(data);
       map.getSource("cells").setData("cells://" + url);
     };
+    job.onerror = () => worker === job && clear();
     const { vertices, offsets, counts } = next;
     job.postMessage({ vertices, offsets, counts });
   }

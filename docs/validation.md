@@ -284,7 +284,7 @@ In local headless Chrome the fallback exceeded the 60 Hz frame budget in 24 of 5
 
 ## Spoofing as a crowd on one spot · December 22
 
-Commands: `uv run python scripts/shared_spots.py data/parquet/east_med/2026-12-15.parquet --near 31.7226,35.9932`, and the same script on the other local days.
+Commands: `uv run python scripts/shared_spots.py data/parquet/east_med/2026-12-15.parquet --near 31.7226,35.9932` (its times of day stay local, like the hourly grids), and the same script on the other local days.
 
 How often airborne aircraft shared one cell of about 1 km within the same 10 seconds:
 
@@ -299,7 +299,7 @@ How often airborne aircraft shared one cell of about 1 km within the same 10 sec
 | Middle East | Dec 10 | 1,266 | 210 | 862 | 239 | 208 |
 | Middle East | Dec 15 | 1,377 | 35 | 94 | 71 | 69 |
 
-- **Eastern Mediterranean, December 15.** The crowds sit 0.8 km from the reference point of Queen Alia airport, Amman, at 07:58-08:03 and 11:41-11:57 UTC. They reach 16 aircraft at once, at 450 to 41,000 ft, with a median reported ground speed of 1 kt. OPSGROUP's 2024 working group report, built on pilot reports, says the usual false position in this area moved from Beirut to this airport in August 2024 (https://ops.group/dashboard/wp-content/uploads/2024/09/GPS-Spoofing-Technical-Guide-WG2024-OG2.pdf). That is independent support for the place, not for this day.
+- **Eastern Mediterranean, December 15.** The crowds sit beside Queen Alia airport, Amman. They reach 16 aircraft at once, at 450 to 41,000 ft, with a median reported ground speed of 1 kt. OPSGROUP's 2024 working group report, built on pilot reports, says the usual false position in this area moved from Beirut to this airport in August 2024 (https://ops.group/dashboard/wp-content/uploads/2024/09/GPS-Spoofing-Technical-Guide-WG2024-OG2.pdf). That is independent support for the place, not for this day.
 - **Middle East.** Several false spots around the Gulf, up to 22 aircraft at once. No public report for these two days was found.
 - **Results that changed.** Aircraft counts per cell are identical to the published files for the seven days exported again. Affected, jamming or spoofing counts changed in 131, 247 and 36 cells on the three days with crowds and in none on the other four. Baltic December 15 was not exported again, because the local copy uses the older, smaller box.
 - **Synthetic spoofers.** `uv run python scripts/spoofing_eval.py data/parquet/baltic/2026-12-15.parquet 10 0`, 10 random spoofers of each kind in cleaned Baltic traffic, scored per aircraft:
@@ -310,7 +310,7 @@ How often airborne aircraft shared one cell of about 1 km within the same 10 sec
 | The same offset reached over 10-60 minutes | 0.698 / 0.996 | 0.045 / 0.548 | 374 |
 | Every aircraft sent to one spot | 0.944 / 1.000 | 0.838 / 0.893 | 179 |
 
-  - Of the 113 aircraft missed under slow drift, 80 never got 10 km from their true position, the distance the detector needs, and 19 were beyond it for less than the 60 seconds it needs.
+  - Of the 113 aircraft missed under slow drift (the script prints this), 80 never got 10 km from their true position, the distance the detector needs, and 19 were beyond it for less than the 60 seconds it needs.
   - Without MLAT, two aircraft are labelled spoofing even with no spoofer. They are most of the false labels in that column.
   - The first row replaces the earlier 0.949 / 0.994. The spoofer positions are drawn from the region box, which was widened on December 18, so the same seed now places them elsewhere. The Baltic day itself still uses the smaller box.
-- **Not shown.** Precision against a ground truth on real days, which does not exist here. The thresholds were chosen on these same eight region-days, so new days are the real test. The rule says nothing about where the spoofer is.
+- **Not shown.** Precision against a ground truth on real days, which does not exist here. The thresholds were chosen on these same eight region-days. See the next section for days they were not chosen on. The rule says nothing about where the spoofer is.

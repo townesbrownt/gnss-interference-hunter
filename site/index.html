@@ -73,18 +73,18 @@
         <div id="tip" role="status" hidden></div>
       </div>
       <div class="key"><span id="scaleTitle">Share of aircraft affected</span><div id="scale"></div></div>
-      <fieldset id="days"><legend class="label">Observation day · UTC</legend><button id="play" disabled>Play</button><div id="strip"></div></fieldset>
+      <fieldset id="days"><legend class="label">Observation day · UTC</legend><button id="play" disabled>Play days</button><div id="strip"></div></fieldset>
       <p class="help">Bars show the share of published cells with at least one affected aircraft that day. A purple dot marks days with jammer estimates, an orange dot days when many aircraft claimed one false position.</p>
     </section>
   </div>
   <footer id="method">
     <h2>Reading the atlas</h2>
     <div class="notes">
-      <p><b>Evidence.</b> Each cell covers about 36 km² and counts distinct aircraft over one UTC day. An aircraft is affected if its GPS integrity collapsed, if it lost its own position while still being heard, or if its position was shown to be false. At least two other aircraft nearby must report trouble too. “All” includes events that fit neither label. Labels are hypotheses, and one aircraft may count under several.</p>
+      <p><b>Evidence.</b> Each cell covers about 36 km² and counts distinct aircraft over one UTC day. An aircraft is affected if its GPS integrity collapsed, if it lost its own position while still being heard, or if its position was shown to be false. At least two other aircraft nearby must report trouble too, unless the aircraft was in a crowd claiming one spot. “All” includes events that fit neither label. Labels are hypotheses, and one aircraft may count under several.</p>
       <p><b>Change.</b> The difference in affected share is in percentage points (pp) from the preceding available date. Routes, fleets and receiver coverage can change, so a rise alone cannot establish interference. The sensitivity check keeps the aircraft totals fixed and gives no statistical confidence level.</p>
       <p><b>Likely jammers.</b> A numbered marker is the best estimate of where a ground jammer would have to be to explain which aircraft lost GPS and which did not. At least two separate six-hour periods must agree. The dashed ring is meant to hold the true position about 95% of the time, judged on simulated jammers, and is drawn wider when part of the day points elsewhere. Several transmitters close together appear as one. East of about 30° E estimates are less exact. No marker does not mean no jammer.</p>
-      <p><b>False positions.</b> A lettered marker is a spot that four or more aircraft, over 3,000 ft apart in height, claimed within the same ten seconds. Aircraft do not fly like that. Their receivers were fed one false signal, a clear sign of spoofing. The marker shows where they claimed to be. The aircraft were elsewhere, and the transmitter can be too.</p>
-      <p><b>Publication.</b> Daily H3 resolution 6 cells require three aircraft and a full UTC day after the observation day. Jammer estimates are published for the Baltic only, wait seven full UTC days, use resolution 5 centers (about 250 km²) and round uncertainty up in 5 km steps.</p>
+      <p><b>False positions.</b> A lettered marker is a spot that four or more aircraft, spread over more than 3,000 ft in height, claimed within the same ten seconds. Aircraft do not fly like that. Their receivers were fed one false signal, a clear sign of spoofing. The marker shows where they claimed to be. The aircraft were elsewhere, and the transmitter can be too.</p>
+      <p><b>Publication.</b> Daily H3 resolution 6 cells require three aircraft and a full UTC day after the observation day. False positions are such cells, with no times given. Jammer estimates are published for the Baltic only, wait seven full UTC days, use resolution 5 centers (about 250 km²) and round uncertainty up in 5 km steps.</p>
     </div>
     <p>Aircraft data from <a href="https://www.adsb.lol/">adsb.lol</a> under <a href="https://opendatacommons.org/licenses/odbl/1.0/">ODbL 1.0</a> ·
       Outline from <a href="https://www.naturalearthdata.com/">Natural Earth</a> via world-atlas ·
