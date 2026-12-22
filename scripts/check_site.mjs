@@ -88,6 +88,19 @@ try {
   assert.match(await tip(f), /False position A/);
   await f.close();
 
+  // playback goes through every day in order, and stops when someone chooses a day
+  const m = await open("?region=black_sea&day=2026-12-18");
+  await m.click("#play");
+  await m.waitForFunction(() => document.querySelector("#play").textContent === "Play", null, { timeout: 20000 });
+  const last = index.find(e => e.region === "black_sea").day;
+  assert.ok(m.url().includes(last), "playback ends on the newest day");
+  await m.click("#play");
+  await m.waitForFunction(() => location.search.includes("2026-12-10"));
+  await m.locator('#strip [value="2026-12-16"]').check({ force: true });
+  await m.waitForTimeout(1600);
+  assert.ok(m.url().includes("2026-12-16"), "choosing a day stops playback");
+  await m.close();
+
   // two fingers zoom around their midpoint on the outline
   const phone = await open("?region=baltic", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), 390, "no sideways scrolling");

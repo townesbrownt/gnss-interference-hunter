@@ -16,8 +16,9 @@ const options = () => ({ k: kind(), cutoff: min(), both: compare(), strict: stre
 const days = region => index.filter(e => e.region === region);
 
 let marks = []; // everything pinned on the map: jammer estimates, then false positions
-let index, grid, entry, previous, worker, view;
+let index, grid, entry, previous, loading, view;
 let wantComparison = false,
+  playing = null,
   failed = false,
   pending = null, // the street map while it loads, so a second click does not start another
   notice = ""; // outlives a day that finishes loading while it is shown
@@ -127,7 +128,7 @@ function drawMarkLists() {
   $("recent").hidden = !latest || entry.sources;
   if (latest) {
     $("recent").textContent = `See ${latest.region === entry.region ? "" : REGIONS[latest.region].name + " "}estimates for ${date(latest.day)} →`;
-    $("recent").onclick = () => choose(latest);
+    $("recent").onclick = () => pick(latest);
   }
 }
 
@@ -207,16 +208,27 @@ function update() {
   view.show(grid, options());
 }
 
-function choose(e) {
-  if (!e) return;
-  const moved = e.region !== entry?.region,
-    list = days(e.region);
+const before = e => {
+  const list = days(e.region);
+  return list[list.indexOf(e) + 1];
+};
+function load(e) {
+  const worker = new Worker("data-worker.js");
+  const job = new Promise((ok, fail) => {
+    worker.onerror = fail;
+    worker.onmessage = ({ data }) => (data.error ? fail(Error(data.error)) : ok(data));
+  }).finally(() => worker.terminate());
+  worker.postMessage({ entry: e, previous: before(e) });
+  return Object.assign(job, { stop: () => worker.terminate() });
+}
+
+function choose(e, job = load(e)) {
+  const moved = e.region !== entry?.region;
   entry = e;
-  previous = list[list.indexOf(e) + 1];
+  previous = before(e);
   grid = null;
   marks = [];
   failed = false;
-  worker?.terminate();
   $("region").value = entry.region;
   $("dateTitle").textContent = date(e.day) + " · UTC";
   $("compare").disabled = true;
@@ -234,28 +246,46 @@ function choose(e) {
   drawDays();
   update();
   if (moved) view.region(REGIONS[e.region].box);
-  const job = (worker = new Worker("data-worker.js"));
-  const fail = () => {
-    if (worker !== job) return;
-    job.terminate();
-    failed = true;
-    update();
-    $("summary").textContent = "Data unavailable. Choose the day again to retry, or try another.";
-  };
-  job.onerror = fail;
-  job.onmessage = ({ data }) => {
-    if (worker !== job) return;
-    if (data.error) return fail();
-    job.terminate();
-    grid = data;
-    marks = [...(grid.sources || []).map(jammerMark), ...(grid.spots || []).map(spotMark)];
-    grid.byId = new Map(grid.ids.map((id, i) => [id, i * STRIDE]));
-    $("compare").disabled = !data.hasPrevious;
-    $("compare").checked = wantComparison && data.hasPrevious;
-    if (previous && !data.hasPrevious) $("compareText").textContent = "Earlier data unavailable";
-    update();
-  };
-  job.postMessage({ entry, previous });
+  loading?.stop();
+  loading = job;
+  job.then(
+    data => {
+      if (loading !== job) return;
+      grid = data;
+      marks = [...(grid.sources || []).map(jammerMark), ...(grid.spots || []).map(spotMark)];
+      grid.byId = new Map(grid.ids.map((id, i) => [id, i * STRIDE]));
+      $("compare").disabled = !data.hasPrevious;
+      $("compare").checked = wantComparison && data.hasPrevious;
+      if (previous && !data.hasPrevious) $("compareText").textContent = "Earlier data unavailable";
+      update();
+    },
+    () => {
+      if (loading !== job) return;
+      failed = true;
+      update();
+      $("summary").textContent = "Data unavailable. Choose the day again to retry, or try another.";
+    }
+  );
+}
+
+// Step through the region's days. The next day loads while this one is shown, so the map never goes blank between them.
+function pause() {
+  playing = null;
+  $("play").textContent = "Play";
+}
+async function play() {
+  if (playing) return pause();
+  const run = (playing = {}),
+    list = days(entry.region).reverse(),
+    from = (list.indexOf(entry) + 1) % list.length;
+  $("play").textContent = "Pause";
+  for (const e of list.slice(from)) {
+    const job = load(e);
+    await Promise.all([job.catch(() => {}), new Promise(ok => setTimeout(ok, e === list[0] ? 0 : 1200))]);
+    if (playing !== run) return job.stop();
+    choose(e, job);
+  }
+  pause();
 }
 
 async function switchView() {
@@ -299,6 +329,12 @@ async function switchView() {
   update();
 }
 
+// A choice made by hand ends playback.
+function pick(e) {
+  pause();
+  choose(e);
+}
+$("play").onclick = play;
 $("plus").onclick = () => view?.zoom(1.6);
 $("minus").onclick = () => view?.zoom(1 / 1.6);
 $("home").onclick = () => entry && view.home();
@@ -313,12 +349,12 @@ $("compare").onchange = () => {
 };
 $("region").onchange = () => {
   const list = days($("region").value);
-  choose(list.find(e => e.day === entry.day) || list[0]);
+  pick(list.find(e => e.day === entry.day) || list[0]);
 };
-$("strip").onchange = e => choose(days(entry.region).find(d => d.day === e.target.value));
+$("strip").onchange = e => pick(days(entry.region).find(d => d.day === e.target.value));
 // A radio button that is already chosen fires no change event, so a retry needs the click.
 $("strip").onclick = e => {
-  if (e.target.value === entry.day && (failed || (grid && entry.sources && !grid.sources))) choose(entry);
+  if (e.target.value === entry.day && (failed || (grid && entry.sources && !grid.sources))) pick(entry);
 };
 $("view").onchange = () => entry && switchView();
 
@@ -340,6 +376,7 @@ try {
   if (query.get("view") === "streets") $("view").querySelector("[value=streets]").checked = true;
   const list = days(query.get("region"));
   choose(list.find(e => e.day === query.get("day")) || list[0] || days($("region").value)[0]);
+  $("play").disabled = false;
   if (picked("view") === "streets") switchView();
   document.fonts.ready.then(() => view.redraw());
 } catch (error) {
