@@ -144,11 +144,24 @@ export async function createStreets(host, { onInspect, onSource, onLeave }) {
   });
   map.on("click", e => onInspect(e.lngLat.lat, e.lngLat.lng, e.point.x, e.point.y));
   map.on("movestart", onLeave);
+  // The library already pans and zooms from the keyboard. These match the outline's other keys.
+  const canvas = map.getCanvas();
+  canvas.setAttribute("aria-label", "Street map of interference. Arrow keys move, plus and minus zoom, Enter inspects the center, Home resets.");
+  canvas.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape") onLeave();
+    else if (e.key === "Home") api.home();
+    else if (e.key === "Enter") {
+      const { lat, lng } = map.getCenter();
+      onInspect(lat, lng, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    }
+  });
 
   const fit = ([w, s, e, n], options) => map.fitBounds([[w, s], [e, n]], { duration: 0, ...options });
   const api = {
     region(next) {
       box = next;
+      map.resize(); // a hidden map falls back to a size of its own
       api.home();
     },
     show(next, options) {

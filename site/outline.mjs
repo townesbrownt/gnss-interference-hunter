@@ -318,7 +318,7 @@ export function createOutline(canvas, polygons, { onInspect, onSource, onLeave }
       Escape: onLeave,
       Enter: () => inspect(width / 2, height / 2),
     };
-    if (view && Object.hasOwn(keys, e.key)) {
+    if (view && !e.ctrlKey && !e.metaKey && !e.altKey && Object.hasOwn(keys, e.key)) {
       e.preventDefault();
       keys[e.key]();
     }

@@ -48,7 +48,7 @@ class Data:
 
 
 def prepare(pts, kept, t0, t1, thin_s=60):
-    """Build Data from detect.points() output and kept events, for times in [t0, t1].
+    """Build Data from the points and kept events of aggregate.region_day(), for times in [t0, t1].
 
     Keeps one point per aircraft per thin_s seconds; a point is affected if its event was kept.
     Returns None if no point is affected.

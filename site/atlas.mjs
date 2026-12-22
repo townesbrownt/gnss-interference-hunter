@@ -17,6 +17,8 @@ const days = region => index.filter(e => e.region === region);
 
 let index, grid, entry, previous, worker, view;
 let wantComparison = false,
+  failed = false,
+  pending = null, // the street map while it loads, so a second click does not start another
   notice = ""; // outlives a day that finishes loading while it is shown
 const views = {};
 
@@ -144,7 +146,10 @@ function update() {
   if (!entry) return;
   const query = new URLSearchParams({ region: entry.region, day: entry.day, kind: "_ajs"[kind()], view: picked("view") });
   history.replaceState(null, "", "?" + query + location.hash);
-  if (!grid) return;
+  if (!grid) {
+    view.show(null, options()); // never leave another day's cells under this day's title
+    return message(notice || (failed ? "Could not load this day" : "Loading observations…"));
+  }
   const both = compare(),
     strict = stress();
   const [n, hit] = summary(grid.tables, min(), kind(), both, strict);
@@ -181,6 +186,7 @@ function choose(e) {
   entry = e;
   previous = list[list.indexOf(e) + 1];
   grid = null;
+  failed = false;
   worker?.terminate();
   $("region").value = entry.region;
   $("dateTitle").textContent = date(e.day) + " · UTC";
@@ -197,14 +203,13 @@ function choose(e) {
   drawDays();
   update();
   if (moved) view.region(REGIONS[e.region].box);
-  view.show(null, options());
-  message("Loading observations…");
   const job = (worker = new Worker("data-worker.js"));
   const fail = () => {
     if (worker !== job) return;
     job.terminate();
-    message("Could not load this day");
-    $("summary").textContent = "Data unavailable. Try another day.";
+    failed = true;
+    update();
+    $("summary").textContent = "Data unavailable. Choose the day again to retry, or try another.";
   };
   job.onerror = fail;
   job.onmessage = ({ data }) => {
@@ -224,33 +229,41 @@ function choose(e) {
 async function switchView() {
   const name = picked("view");
   if (name === "streets" && !views.streets) {
-    message("Loading streets…");
+    // Unhide first: the map measures its container. Inert, so the outline underneath still works.
+    $("streets").hidden = false;
+    $("streets").inert = true;
+    notice = "Loading streets…";
+    update();
     try {
-      // Unhide first: the map measures its container.
-      $("streets").hidden = false;
-      const { createStreets } = await import("./streets.mjs");
-      views.streets = await createStreets($("streets"), handlers);
+      pending ??= import("./streets.mjs").then(m => m.createStreets($("streets"), handlers)).finally(() => (pending = null));
+      views.streets = await pending;
     } catch {
+      if (picked("view") !== name) return; // changed back while loading
       $("streets").hidden = true;
       $("view").querySelector("[value=outline]").checked = true;
-      message((notice = "Streets need an internet connection. Showing the outline."));
+      const text = (notice = "Streets need an internet connection. Showing the outline.");
+      update();
       setTimeout(() => {
+        if (notice !== text) return;
         notice = "";
         update();
       }, 4000);
       return;
     }
-    if (picked("view") !== name) return void ($("streets").hidden = true); // changed back while loading
+    if (picked("view") !== name) return;
+    $("streets").inert = false;
   }
-  if (view === views[name]) return;
-  const bounds = view.bounds();
+  notice = "";
+  handlers.onLeave();
+  const bounds = view.bounds(),
+    changed = view !== views[name];
   view = views[name];
   $("outline").hidden = name !== "outline";
   $("streets").hidden = name !== "streets";
-  handlers.onLeave();
-  message(grid ? "" : "Loading observations…");
-  view.region(REGIONS[entry.region].box);
-  if (bounds) view.fit(bounds);
+  if (changed) {
+    view.region(REGIONS[entry.region].box);
+    if (bounds) view.fit(bounds);
+  }
   update();
 }
 
@@ -271,6 +284,10 @@ $("region").onchange = () => {
   choose(list.find(e => e.day === entry.day) || list[0]);
 };
 $("strip").onchange = e => choose(days(entry.region).find(d => d.day === e.target.value));
+// A radio button that is already chosen fires no change event, so a retry needs the click.
+$("strip").onclick = e => {
+  if (e.target.value === entry.day && (failed || (grid && entry.sources && !grid.sources))) choose(entry);
+};
 $("view").onchange = () => entry && switchView();
 
 try {

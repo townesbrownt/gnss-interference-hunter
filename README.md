@@ -18,7 +18,7 @@ A daily atlas of where aircraft report degraded satellite navigation. The pipeli
 
 | Goal | Where to start |
 | --- | --- |
-| Explore the map | Choose a region and a day on the strip, compare it with the day before, or select a likely jammer. Every control works over the outline and over streets. |
+| Explore the map | Choose a region and a day on the strip, compare it with the previous available day, or select a likely jammer. Every control works over the outline and over streets. |
 | Run offline | [Quick start](#quick-start) uses the bundled atlas and published grids. No archive download is required. |
 | Understand the implementation | [Pipeline](#pipeline) · [Python package](src/gnss_hunter/) · [Atlas](site/atlas.mjs) · [Public data format](docs/schema.md) |
 | Check the evidence | [Results](#evidence) · [Validation and limitations](docs/validation.md) · [Verification guide](CONTRIBUTING.md) |

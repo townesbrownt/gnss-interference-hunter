@@ -63,6 +63,15 @@ try {
   for (const day of ["10", "15", "11", "16"]) await a.locator(`#strip [value="2026-12-${day}"]`).check({ force: true });
   await a.locator("#summary b").waitFor();
   assert.match(await a.locator("#dateTitle").textContent(), /16 Dec/);
+  // a day that fails says so, shows no other day's cells, and can be retried
+  let broken = true;
+  await a.route("**/data/baltic/2026-12-10*", r => (broken ? r.abort() : r.continue()));
+  const day = a.locator('#strip [value="2026-12-10"]');
+  await day.check({ force: true });
+  await a.waitForFunction(() => /Could not load/.test(document.querySelector("#message").textContent));
+  broken = false;
+  await day.click({ force: true });
+  await a.locator("#summary b").waitFor();
   await a.close();
 
   // two fingers zoom around their midpoint on the outline
@@ -95,6 +104,45 @@ try {
     await s.waitForTimeout(800);
     await s.locator("#view label").first().click();
     assert.ok(await s.locator("#outline").isVisible());
+    // coming back keeps the place, and a day that fails to load leaves nothing from the last one
+    await s.click("#home");
+    const width = () => s.evaluate(() => new Promise(ok => setTimeout(() => ok(document.querySelector("#streets canvas").clientWidth), 500)));
+    const pins = s.locator("#streets button.pin"),
+      gap = async () => {
+        const [p, q] = [await pins.nth(0).boundingBox(), await pins.nth(1).boundingBox()];
+        return Math.hypot(p.x - q.x, p.y - q.y);
+      };
+    await s.uncheck("#compare");
+    await s.locator("#view label").nth(1).click();
+    await width();
+    const first = await gap();
+    for (const i of [0, 1]) await s.locator("#view label").nth(i).click();
+    await width();
+    assert.ok(Math.abs((await gap()) / first - 1) < 0.05, "streets keep their zoom");
+    await s.locator("#view label").first().click();
+    await s.route("**/data/baltic/2026-12-10*", r => r.abort());
+    await s.locator('#strip [value="2026-12-10"]').check({ force: true });
+    await s.waitForFunction(() => /Could not load/.test(document.querySelector("#message").textContent));
+    await s.locator("#view label").nth(1).click();
+    assert.equal(await pins.count(), 0, "no pins from another day");
+    assert.match(await s.locator("#message").textContent(), /Could not load/);
+
+    // changing back and forth while streets load
+    const slow = await open("?region=baltic&day=2026-12-13");
+    await slow.route("**/styles/positron", async r => (await new Promise(ok => setTimeout(ok, 2000)), r.continue()));
+    await slow.locator("#view label").nth(1).click();
+    await slow.locator("#view label").first().click();
+    assert.ok(await slow.locator("#message").isHidden());
+    assert.equal(await slow.evaluate(() => document.elementFromPoint(400, 500).id), "outline", "the outline still answers");
+    await slow.locator("#view label").nth(1).click();
+    await slow.waitForFunction(() => document.querySelector("#outline").hidden, null, { timeout: 30000 });
+    await slow.waitForTimeout(1500);
+    assert.equal(await slow.locator("#streets canvas").count(), 1, "one map");
+    assert.equal(await slow.locator("#streets button.pin").count(), 3);
+    await slow.locator("#streets canvas").focus();
+    await slow.keyboard.press("Enter");
+    await tip(slow);
+    await slow.close();
   } else {
     await s.waitForFunction(() => /internet connection/.test(document.querySelector("#message").textContent));
     assert.ok(await s.locator("#outline").isVisible(), "offline falls back to the outline");
