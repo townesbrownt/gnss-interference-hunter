@@ -35,6 +35,12 @@ def _check_delay(day, days, today):
         raise ValueError(f"{day} is inside the {days}-day publishing delay")
 
 
+def _counts(path):
+    """[published cells, cells with any affected / jammed / spoofed aircraft] of one exported day, for the day strip."""
+    cells = json.loads(path.read_text(encoding="utf-8"))["cells"].values()
+    return [len(cells), *(sum(c[k] > 0 for c in cells) for k in (1, 2, 3))]
+
+
 def _write(site_dir, region, name, data):
     """Write one data file and rebuild index.json from the files present."""
     root = Path(site_dir) / "data"
@@ -42,9 +48,9 @@ def _write(site_dir, region, name, data):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8", newline="\n")
     days = [f for f in root.glob("*/*.json") if not f.stem.endswith("-sources")]
-    index = [{"region": f.parent.name, "day": f.stem, "sources": f.with_name(f"{f.stem}-sources.json").exists()}
+    index = [{"region": f.parent.name, "day": f.stem, "sources": f.with_name(f"{f.stem}-sources.json").exists(), "counts": _counts(f)}
              for f in sorted(days, key=lambda f: (f.stem, f.parent.name), reverse=True)]
-    (root / "index.json").write_text(json.dumps(index, indent=1), encoding="utf-8", newline="\n")
+    (root / "index.json").write_text(json.dumps(index, separators=(",", ":")).replace("},", "},\n") + "\n", encoding="utf-8", newline="\n")
     return out
 
 

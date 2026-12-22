@@ -1,316 +1,157 @@
-import { coastline, paintLayer, dayScale, deltaScale } from "./render.mjs";
+// The page: choices, loading, wording. Drawing belongs to the two views, which share one interface:
+// region(box), show(grid, options), fit(bounds), bounds(), home(), zoom(factor), redraw().
+import { dayScale, deltaScale } from "./render.mjs";
 import { eligible, share, summary, survives, STRIDE } from "./coverage.mjs";
+import { REGIONS, KM_PER_DEG, date, place } from "./places.mjs";
+import { createOutline } from "./outline.mjs";
 
-const $ = id => document.getElementById(id),
-  canvas = $("map"),
-  ctx = canvas.getContext("2d");
-const names = {
-  baltic: "Baltic",
-  black_sea: "Black Sea",
-  east_med: "Eastern Mediterranean",
-  middle_east: "Middle East",
-};
-const boxes = {
-  baltic: [14, 52.5, 34, 63],
-  black_sea: [27, 40.5, 42, 48],
-  east_med: [25, 29, 37, 37.5],
-  middle_east: [37, 24, 60, 40],
-};
-// Approximate city anchors for orientation on the overview only.
-const cities = [
-  ["Stockholm", 18.07, 59.33],
-  ["Riga", 24.11, 56.95],
-  ["Helsinki", 24.94, 60.17],
-  ["Vilnius", 25.28, 54.69],
-  ["Gdańsk", 18.65, 54.35],
-  ["Tallinn", 24.75, 59.44],
-  ["Minsk", 27.56, 53.9],
-  ["St Petersburg", 30.31, 59.94],
-  ["Warsaw", 21.01, 52.23],
-  ["Berlin", 13.4, 52.52],
-  ["Copenhagen", 12.57, 55.68],
-  ["Istanbul", 28.98, 41.01],
-  ["Odesa", 30.72, 46.48],
-  ["Batumi", 41.64, 41.65],
-  ["Bucharest", 26.1, 44.43],
-  ["Ankara", 32.86, 39.93],
-  ["Nicosia", 33.38, 35.17],
-  ["Beirut", 35.5, 33.9],
-  ["Cairo", 31.24, 30.04],
-  ["Amman", 35.93, 31.95],
-  ["Baghdad", 44.37, 33.32],
-  ["Tehran", 51.39, 35.69],
-  ["Riyadh", 46.68, 24.71],
-  ["Dubai", 55.27, 25.2],
-  ["Kuwait City", 47.98, 29.38],
-  ["Baku", 49.87, 40.41],
-  ["Izmir", 27.14, 38.42],
-  ["Athens", 23.73, 37.98],
-];
-const date = d =>
-  new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString("en-US");
-const kind = () => +document.querySelector("#kind :checked").value;
+const picked = name => document.querySelector(`input[name=${name}]:checked`).value;
+const kind = () => +picked("type");
 const min = () => +$("support").value;
 const compare = () => $("compare").checked;
 const stress = () => compare() && $("stress").checked;
-let index,
-  land,
-  grid,
-  entry,
-  previous,
-  worker,
-  view,
-  drag,
-  raf = 0;
-let width = 0,
-  height = 0,
-  wantComparison = false;
+const options = () => ({ k: kind(), cutoff: min(), both: compare(), strict: stress(), sources: $("rings").checked && !compare() });
+const days = region => index.filter(e => e.region === region);
+
+let index, grid, entry, previous, worker, view;
+let wantComparison = false,
+  notice = ""; // outlives a day that finishes loading while it is shown
+const views = {};
+
 function message(text) {
   $("message").hidden = !text;
   $("message").textContent = text;
 }
-function link(e) {
-  return "detail.html?" + new URLSearchParams({ region: e.region, day: e.day, kind: " ajs"[kind()] });
+function tip(text, px, py) {
+  const el = $("tip"),
+    { clientWidth: width, clientHeight: height } = $("frame");
+  el.textContent = text;
+  el.hidden = false;
+  el.style.left = Math.max(6, Math.min(width - el.offsetWidth - 6, px + 13)) + "px";
+  el.style.top = Math.max(6, Math.min(height - el.offsetHeight - 6, py + 13)) + "px";
 }
-function reset() {
-  const [west, south, east, north] = boxes[entry.region];
-  const lat = (south + north) / 2;
-  view = { lon: (west + east) / 2, lat, aspect: Math.cos((lat * Math.PI) / 180), zoom: 1 };
-  invalidate();
-}
-function projection() {
-  const [west, south, east, north] = boxes[entry.region];
-  const y = Math.min(width / ((east - west) * view.aspect), height / (north - south)) * 0.93 * view.zoom;
-  const x = y * view.aspect;
-  return { x, y, ox: width / 2 - view.lon * x, oy: height / 2 + view.lat * y };
-}
-// Keep a padded raster of the expensive geography and observations. During movement
-// only the crop and text change. Limit the backing store on high-DPI displays.
-// Keep the overview for zooming back out after a pause. Reuse one detail
-// surface across all higher scales, allocating its pixels only when needed.
-const overview = document.createElement("canvas");
-const detail = document.createElement("canvas");
-let base = null;
-let raster = null,
-  settle = 0,
-  hover = 0;
-function redraw() {
-  cancelAnimationFrame(hover);
-  $("tip").hidden = true;
-  if (!raf) raf = requestAnimationFrame(draw);
-}
-function invalidate() {
-  clearTimeout(settle);
-  settle = 0;
-  discardPrediction();
-  lastProjection = null;
-  useRaster(null);
-  base = null;
-  redraw();
-}
-function options(p, ratio) {
-  return {
-    p,
-    ratio,
-    width,
-    height,
-    zoom: view.zoom,
-    k: kind(),
-    cutoff: min(),
-    both: compare(),
-    strict: stress(),
-    rings: $("rings").checked,
-  };
-}
-
-// Bound speculative work to one request and one prepared bitmap. A missed
-// prediction falls back to painting the requested view synchronously.
-let lastProjection,
-  predictor,
-  epoch = 0,
-  busy = false,
-  ready = null;
-function discardPrediction() {
-  epoch++;
-  ready?.layer.close();
-  ready = null;
-}
-function useRaster(next) {
-  if (raster !== next) raster?.layer.close?.();
-  raster = next;
-}
-function stopPredictor() {
-  predictor?.terminate();
-  predictor = null;
-  discardPrediction();
-}
-function startPredictor(polygons) {
-  if (typeof OffscreenCanvas === "undefined") return;
-  try {
-    predictor = new Worker("predict.mjs", { type: "module" });
-    predictor.onerror = e => {
-      e.preventDefault();
-      stopPredictor();
-    };
-    predictor.onmessageerror = stopPredictor;
-    predictor.onmessage = ({ data }) => {
-      busy = false;
-      if (data.epoch !== epoch) data.result.layer.close();
-      else ready = data.result;
-    };
-    predictor.postMessage({ polygons });
-  } catch {
-    stopPredictor();
-  }
-}
-function predict(p, ratio) {
-  const last = lastProjection;
-  lastProjection = p;
-  if (!last || last.y !== p.y || !predictor || busy || !grid || settle || p.y !== raster.y) return;
-  const { padX, padY } = raster;
-  const dx = p.ox - (raster.ox - padX),
-    dy = p.oy - (raster.oy - padY);
-  const distance = Math.max(Math.abs(dx) / padX, Math.abs(dy) / padY);
-  // A new crop can put the pointer behind its center. Don't immediately
-  // prepare the way back unless the user is actually reversing direction.
-  if (distance < 0.22 || dx * (p.ox - last.ox) + dy * (p.oy - last.oy) <= 0) return;
-  // Extrapolate the current displacement to just beyond the cached border.
-  // Aim far enough to cross it but leave overlap for turns and reversals.
-  const lead = 1.3 / distance - 1;
-  const target = { ...p, ox: p.ox + Math.round(lead * dx), oy: p.oy + Math.round(lead * dy) };
-  if (ready && crop(target, ready)) return;
-  discardPrediction();
-  busy = true;
-  try {
-    predictor.postMessage({ epoch, options: options(target, ratio) });
-  } catch {
-    stopPredictor();
-  }
-}
-
-function crop(p, r) {
-  const scale = (r.density * r.y) / p.y;
-  const left = r.ox * r.density - p.ox * scale,
-    top = r.oy * r.density - p.oy * scale;
-  const w = width * scale,
-    h = height * scale;
-  if (left < 0 || top < 0 || left + w > r.w || top + h > r.h) return null;
-  return { left, top, w, h };
-}
-
-function draw() {
-  raf = 0;
-  if (!view || !width || !height) return;
-  const p = projection(),
-    { x, y, ox, oy } = p,
-    X = lon => ox + x * lon,
-    Y = lat => oy - y * lat;
-  const ratio = Math.min(devicePixelRatio, 2);
-  let src = raster && crop(p, raster);
-  if (!src && ready && ready.y === y) {
-    src = crop(p, ready);
-    if (src) {
-      useRaster(ready);
-      ready = null;
-    }
-  }
-  if (!src && base && settle) {
-    src = crop(p, base);
-    if (src) useRaster(base);
-  }
-  if (!src) {
-    discardPrediction();
-    useRaster(paintLayer(view.zoom === 1 ? overview : detail, land, grid, options(p, ratio)));
-    if (view.zoom === 1) base = raster;
-    src = crop(p, raster);
-  }
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.drawImage(raster.layer, src.left, src.top, src.w, src.h, 0, 0, width, height);
-  predict(p, ratio);
-  const step = raster.step;
-  ctx.font = "bold 12px Arial";
-  ctx.lineWidth = 3;
-  ctx.lineJoin = "round";
-  const taken = [];
-  for (const [name, lon, lat] of cities) {
-    const a = X(lon),
-      b = Y(lat),
-      w = ctx.measureText(name).width + 12;
-    if (a < 12 || a + w > width - 8 || b < 20 || b > height - 19 || (b < 155 && a + w > width - 60)) continue;
-    if (taken.some(([u, v, r]) => a < u + r + 5 && a + w + 5 > u && Math.abs(b - v) < 17)) continue;
-    taken.push([a, b, w]);
-    ctx.strokeStyle = "#fffbec";
-    ctx.fillStyle = "#122721";
-    ctx.beginPath();
-    ctx.arc(a, b, 2.7, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fill();
-    ctx.strokeText(name, a + 6, b + 4);
-    ctx.fillText(name, a + 6, b + 4);
-  }
-  ctx.font = "11px Plex,monospace";
-  ctx.fillStyle = "#273e39";
-  ctx.strokeStyle = "#f4efe2";
-  for (let i = 0; i < 90; i += step)
-    if (X(i) > 25 && X(i) < width - 22) {
-      ctx.strokeText(i + "°E", X(i) - 12, height - 6);
-      ctx.fillText(i + "°E", X(i) - 12, height - 6);
-    }
-  for (let i = 0; i < 80; i += step)
-    if (Y(i) > 16 && Y(i) < height - 20) {
-      ctx.strokeText(i + "°N", 5, Y(i) + 3);
-      ctx.fillText(i + "°N", 5, Y(i) + 3);
-    }
-}
-
-function inspect(px, py) {
-  if (!grid) return;
-  const { x, y, ox, oy } = projection();
-  const i = grid.byId.get(h3.latLngToCell((oy - py) / y, (px - ox) / x, 6));
+const handlers = {
+  onLeave: () => ($("tip").hidden = true),
+  onInspect(lat, lon, px, py) {
+    if (grid) tip(describe(grid.byId.get(h3.latLngToCell(lat, lon, 6))), px, py);
+  },
+  onSource: (i, px, py) => tip(describeSource(grid.sources[i], i), px, py),
+};
+function describe(i) {
   const c = grid.counts,
     k = kind(),
-    both = compare(),
-    tip = $("tip");
-  let text = "No qualifying cell here";
-  if (i !== undefined && eligible(c, i, min(), both)) {
-    const fraction = j => c[j + k] + " of " + c[j] + " (" + ((100 * c[j + k]) / c[j]).toFixed(1) + "%)";
-    text = ["", "Affected", "Jamming", "Spoofing"][k] + " · " + fraction(i);
-    if (both) {
-      const difference = share(c, i, k, true) * 100;
-      text +=
-        "\nEarlier · " +
-        fraction(i + 4) +
-        "\nChange · " +
-        (difference > 0 ? "+" : "") +
-        difference.toFixed(1) +
-        " pp";
-      if (stress()) text += survives(c, i, k) ? "\nDirection survives check" : "\nWithin sensitivity limit";
-    } else text += "\nJamming " + c[i + 2] + " · Spoofing " + c[i + 3];
-  } else if (i !== undefined)
-    text = both ? "Insufficient coverage on one or both dates" : "Below the selected minimum";
-  tip.textContent = text;
-  tip.hidden = false;
-  tip.style.left = Math.max(6, Math.min(width - tip.offsetWidth - 6, px + 13)) + "px";
-  tip.style.top = Math.max(6, Math.min(height - tip.offsetHeight - 6, py + 13)) + "px";
+    both = compare();
+  if (i === undefined) return "No qualifying cell here";
+  if (!eligible(c, i, min(), both)) return both ? "Insufficient coverage on one or both dates" : "Below the selected minimum";
+  const fraction = j => c[j + k] + " of " + c[j] + " (" + ((100 * c[j + k]) / c[j]).toFixed(1) + "%)";
+  const text = ["", "Affected", "Jamming", "Spoofing"][k] + " · " + fraction(i);
+  if (!both) return text + "\nJamming " + c[i + 2] + " · Spoofing " + c[i + 3];
+  const change = share(c, i, k, true) * 100;
+  const verdict = !stress() ? "" : survives(c, i, k) ? "\nDirection survives check" : "\nWithin sensitivity limit";
+  return `${text}\nEarlier · ${fraction(i + 4)}\nChange · ${change > 0 ? "+" : ""}${change.toFixed(1)} pp${verdict}`;
 }
+const describeSource = (s, i) =>
+  `Likely jammer ${i + 1} · ${place(s.center)}\nProbably within ${s.radius} km\nSeen in ${s.windows} of 4 six-hour periods\nAn estimate, not a confirmed site`;
+
+function focus(i) {
+  $("rings").checked = true;
+  const { center: [lat, lon], radius } = grid.sources[i];
+  const y = (1.8 * radius) / KM_PER_DEG,
+    x = y / Math.cos((lat * Math.PI) / 180);
+  update();
+  view.fit([lon - x, lat - y, lon + x, lat + y]);
+}
+function button(text, onclick) {
+  return Object.assign(document.createElement("button"), { textContent: text, onclick });
+}
+function drawSourceList() {
+  const list = grid?.sources,
+    latest = index.find(e => e.sources),
+    recent = Date.now() - Date.parse(entry.day) < 9 * 864e5; // seven full days, then the next daily run
+  $("rings").disabled = compare() || !list?.length;
+  $("sourceNote").textContent = compare()
+    ? "Hidden while comparing days."
+    : list?.length
+      ? "Select one to zoom in."
+      : list
+        ? "None passed the checks on this day. That cannot rule one out."
+        : !index.some(e => e.region === entry.region && e.sources)
+          ? "Not published here. Too few aircraft can be tracked without GPS to test an estimate."
+          : entry.sources
+            ? "Estimates could not be loaded. Choose the day again to retry."
+            : recent
+              ? "Held back for seven full days for safety."
+              : "Not available for this day.";
+  $("sourceList").replaceChildren(
+    ...(compare() ? [] : list || []).map((s, i) => {
+      const item = document.createElement("li"),
+        b = button("", () => focus(i));
+      const pin = Object.assign(document.createElement("i"), { className: "pin", textContent: i + 1 });
+      const words = Object.assign(document.createElement("span"), { textContent: `${place(s.center)}, give or take ${s.radius} km` });
+      b.append(pin, words);
+      item.append(b);
+      return item;
+    })
+  );
+  $("recent").hidden = !latest || entry.sources;
+  if (latest) {
+    $("recent").textContent = `See ${latest.region === entry.region ? "" : REGIONS[latest.region].name + " "}estimates for ${date(latest.day)} →`;
+    $("recent").onclick = () => choose(latest);
+  }
+}
+
+// One column per calendar day, so missing days show as gaps instead of closing up.
+function drawDays() {
+  const list = days(entry.region).reverse(),
+    k = kind(),
+    part = e => (e.counts?.[0] ? e.counts[k] / e.counts[0] : 0),
+    top = Math.max(...list.map(part), 0.01);
+  const byDay = new Map(list.map(e => [e.day, e])),
+    columns = [];
+  for (let t = Date.parse(list[0].day); t <= Date.parse(list.at(-1).day); t += 864e5) {
+    const day = new Date(t).toISOString().slice(0, 10),
+      e = byDay.get(day),
+      label = document.createElement(e ? "label" : "div");
+    if (e) {
+      const input = Object.assign(document.createElement("input"), { type: "radio", name: "day", value: day, checked: e === entry });
+      const percent = (100 * part(e)).toFixed(1) + "% of cells affected";
+      input.setAttribute("aria-label", `${date(day)}, ${percent}${e.sources ? ", jammer estimates available" : ""}`);
+      label.title = `${date(day)} · ${percent}`;
+      const bar = document.createElement("i");
+      bar.style.height = (100 * part(e)) / top + "%";
+      const well = Object.assign(document.createElement("span"), { className: "well" });
+      well.append(bar);
+      label.append(input, well);
+      label.classList.toggle("dot", e.sources);
+    } else label.title = date(day) + " · no data";
+    const number = +day.slice(8);
+    label.append(Object.assign(document.createElement("b"), { textContent: number }));
+    if (number === 1 || !columns.length)
+      label.append(Object.assign(document.createElement("small"), { textContent: date(day, { month: "short" }) }));
+    columns.push(label);
+  }
+  const focused = document.activeElement?.name === "day";
+  $("strip").replaceChildren(...columns);
+  const now = $("strip").querySelector(":checked");
+  if (focused) now.focus();
+  $("strip").scrollLeft = now.parentElement.offsetLeft - $("strip").clientWidth / 2;
+}
+
 function update() {
   $("cutoff").textContent = min();
-  if (entry) $("detail").href = link(entry);
+  if (!entry) return;
+  const query = new URLSearchParams({ region: entry.region, day: entry.day, kind: "_ajs"[kind()], view: picked("view") });
+  history.replaceState(null, "", "?" + query + location.hash);
   if (!grid) return;
-  const both = compare();
-  const [n, hit] = summary(grid.tables, min(), kind(), both, stress());
+  const both = compare(),
+    strict = stress();
+  const [n, hit] = summary(grid.tables, min(), kind(), both, strict);
   $("sensitivity").hidden = !both;
-  const b = document.createElement("b");
-  b.textContent = fmt(hit);
   $("summary").replaceChildren(
-    b,
-    "of " + fmt(n) + (stress() ? " cells rose after the check" : both ? " cells rose" : " cells affected")
+    Object.assign(document.createElement("b"), { textContent: fmt(hit) }),
+    `of ${fmt(n)} cells ${strict ? "rose after the check" : both ? "rose" : "affected"}`
   );
   $("context").textContent = !n
     ? "No cells meet the selected coverage."
@@ -323,54 +164,42 @@ function update() {
       const item = document.createElement("span"),
         swatch = document.createElement("i");
       swatch.style.background = color;
-      item.append(swatch, stress() && name === "Equal" ? "Within limit" : name);
+      item.append(swatch, strict && name === "Equal" ? "Within limit" : name);
       return item;
     })
   );
   $("dateTitle").textContent = both ? date(previous.day) + " → " + date(entry.day) : date(entry.day) + " · UTC";
-  $("rings").disabled = both;
-  $("sources").hidden = !grid.sources?.length || both;
-  if (both) $("rings").checked = false;
-  message(n ? "" : "No cells meet this minimum");
-  invalidate();
+  drawSourceList();
+  message(n ? notice : "No cells meet this minimum");
+  view.show(grid, options());
 }
-function days(region) {
-  return index.filter(e => e.region === region);
-}
+
 function choose(e) {
   if (!e) return;
-  const newRegion = e.region !== entry?.region,
-    list = days(e.region),
-    n = list.indexOf(e);
+  const moved = e.region !== entry?.region,
+    list = days(e.region);
   entry = e;
-  previous = list[n + 1];
+  previous = list[list.indexOf(e) + 1];
   grid = null;
   worker?.terminate();
   $("region").value = entry.region;
-  $("regionTitle").textContent = names[e.region];
   $("dateTitle").textContent = date(e.day) + " · UTC";
-  $("day").replaceChildren(...list.map(v => new Option(date(v.day), v.day)));
-  $("day").value = e.day;
-  $("prev").disabled = !previous;
-  $("next").disabled = n === 0;
   $("compare").disabled = true;
   $("compare").checked = false;
   $("sensitivity").hidden = true;
   $("compareText").textContent = previous ? "Compare with " + date(previous.day) : "No earlier date available";
-  $("rings").checked = false;
-  $("sources").hidden = true;
   $("summary").textContent = "Loading observations…";
   $("context").textContent = "";
-  $("detail").href = link(e);
-  const latest = index.find(d => d.region === "baltic" && d.sources);
-  $("recent").hidden = !latest;
-  if (latest) $("recent").href = link(latest);
-  $("scale").replaceChildren();
-  $("scaleTitle").textContent = "";
-  if (newRegion) reset();
-  else invalidate();
+  $("sourceNote").textContent = "";
+  $("sourceList").replaceChildren();
+  $("recent").hidden = true;
+  handlers.onLeave();
+  drawDays();
+  update();
+  if (moved) view.region(REGIONS[e.region].box);
+  view.show(null, options());
   message("Loading observations…");
-  const job = (worker = new Worker("atlas-worker.js"));
+  const job = (worker = new Worker("data-worker.js"));
   const fail = () => {
     if (worker !== job) return;
     job.terminate();
@@ -383,133 +212,66 @@ function choose(e) {
     if (data.error) return fail();
     job.terminate();
     grid = data;
-    const { vertices, offsets, counts, sources } = data;
-    try {
-      predictor?.postMessage({ grid: { vertices, offsets, counts, sources } });
-    } catch {
-      stopPredictor();
-    }
     grid.byId = new Map(grid.ids.map((id, i) => [id, i * STRIDE]));
     $("compare").disabled = !data.hasPrevious;
     $("compare").checked = wantComparison && data.hasPrevious;
     if (previous && !data.hasPrevious) $("compareText").textContent = "Earlier data unavailable";
-    $("sourceNote").textContent =
-      "Dashed rings show uncertainty in the Baltic estimates for this day. A missing ring cannot rule out a source.";
     update();
   };
   job.postMessage({ entry, previous });
 }
-function move(dx, dy) {
-  if (!view) return;
-  const { x, y } = projection(),
-    [w, s, e, n] = boxes[entry.region];
-  view.lon = Math.max(w, Math.min(e, view.lon - dx / x));
-  view.lat = Math.max(s, Math.min(n, view.lat + dy / y));
-  redraw();
-}
-function zoom(factor, px = width / 2, py = height / 2) {
-  if (!view) return;
-  const old = view.zoom;
-  view.zoom = Math.min(16, Math.max(1, old * factor));
-  if (view.zoom === old) return;
-  discardPrediction();
-  clearTimeout(settle);
-  settle = setTimeout(() => {
-    settle = 0;
-    if (raster && raster.y !== projection().y) {
-      useRaster(view.zoom === 1 ? base : null);
-      redraw();
+
+async function switchView() {
+  const name = picked("view");
+  if (name === "streets" && !views.streets) {
+    message("Loading streets…");
+    try {
+      // Unhide first: the map measures its container.
+      $("streets").hidden = false;
+      const { createStreets } = await import("./streets.mjs");
+      views.streets = await createStreets($("streets"), handlers);
+    } catch {
+      $("streets").hidden = true;
+      $("view").querySelector("[value=outline]").checked = true;
+      message((notice = "Streets need an internet connection. Showing the outline."));
+      setTimeout(() => {
+        notice = "";
+        update();
+      }, 4000);
+      return;
     }
-  }, 130);
-  const change = 1 - view.zoom / old;
-  move((px - width / 2) * change, (py - height / 2) * change);
+    if (picked("view") !== name) return void ($("streets").hidden = true); // changed back while loading
+  }
+  if (view === views[name]) return;
+  const bounds = view.bounds();
+  view = views[name];
+  $("outline").hidden = name !== "outline";
+  $("streets").hidden = name !== "streets";
+  handlers.onLeave();
+  message(grid ? "" : "Loading observations…");
+  view.region(REGIONS[entry.region].box);
+  if (bounds) view.fit(bounds);
+  update();
 }
-$("plus").onclick = () => zoom(1.6);
-$("minus").onclick = () => zoom(1 / 1.6);
-$("home").onclick = () => entry && reset();
-canvas.onwheel = e => {
-  e.preventDefault();
-  const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? height : 1);
-  zoom(1.25 ** Math.max(-1, Math.min(1, -pixels / (e.ctrlKey ? 20 : 90))), e.offsetX, e.offsetY);
+
+$("plus").onclick = () => view?.zoom(1.6);
+$("minus").onclick = () => view?.zoom(1 / 1.6);
+$("home").onclick = () => entry && view.home();
+$("support").oninput = $("stress").onchange = $("rings").onchange = update;
+$("kind").onchange = () => {
+  if (entry) drawDays();
+  update();
 };
-canvas.onpointerdown = e => {
-  if (!e.isPrimary) return;
-  cancelAnimationFrame(hover);
-  canvas.setPointerCapture(e.pointerId);
-  drag = { x: e.offsetX, y: e.offsetY, moved: false };
-};
-canvas.onpointermove = e => {
-  if (!e.isPrimary) return;
-  if (!drag) {
-    if (e.pointerType === "mouse") {
-      const { offsetX, offsetY } = e;
-      cancelAnimationFrame(hover);
-      hover = requestAnimationFrame(() => inspect(offsetX, offsetY));
-    }
-    return;
-  }
-  const dx = e.offsetX - drag.x,
-    dy = e.offsetY - drag.y;
-  if (Math.abs(dx) + Math.abs(dy) > 3 || drag.moved) {
-    drag = { x: e.offsetX, y: e.offsetY, moved: true };
-    move(dx, dy);
-  }
-};
-canvas.onpointerup = e => {
-  if (!e.isPrimary) return;
-  if (drag && !drag.moved) inspect(e.offsetX, e.offsetY);
-  drag = null;
-};
-canvas.onpointercancel = () => {
-  drag = null;
-};
-canvas.onpointerleave = e => {
-  cancelAnimationFrame(hover);
-  if (e.pointerType === "mouse" && !drag) $("tip").hidden = true;
-};
-canvas.onkeydown = e => {
-  const keys = {
-    ArrowRight: () => move(-50, 0),
-    ArrowLeft: () => move(50, 0),
-    ArrowUp: () => move(0, 50),
-    ArrowDown: () => move(0, -50),
-    "+": () => zoom(1.5),
-    "=": () => zoom(1.5),
-    "-": () => zoom(2 / 3),
-    Home: reset,
-    Escape: () => {
-      $("tip").hidden = true;
-    },
-  };
-  if (view && Object.hasOwn(keys, e.key)) {
-    e.preventDefault();
-    keys[e.key]();
-  }
-};
-new ResizeObserver(() => {
-  width = canvas.clientWidth;
-  height = canvas.clientHeight;
-  const ratio = Math.min(devicePixelRatio, 2);
-  canvas.width = Math.round(width * ratio);
-  canvas.height = Math.round(height * ratio);
-  invalidate();
-}).observe(canvas);
-$("support").oninput = $("kind").onchange = $("stress").onchange = update;
 $("compare").onchange = () => {
   wantComparison = compare();
   update();
 };
-$("rings").onchange = invalidate;
 $("region").onchange = () => {
   const list = days($("region").value);
   choose(list.find(e => e.day === entry.day) || list[0]);
 };
-$("day").onchange = () => choose(days(entry.region).find(e => e.day === $("day").value));
-$("prev").onclick = () => choose(previous);
-$("next").onclick = () => {
-  const list = days(entry.region);
-  choose(list[list.indexOf(entry) - 1]);
-};
+$("strip").onchange = e => choose(days(entry.region).find(d => d.day === e.target.value));
+$("view").onchange = () => entry && switchView();
 
 try {
   const json = async path => {
@@ -518,17 +280,21 @@ try {
     return r.json();
   };
   const [data, polygons] = await Promise.all([json("data/index.json"), json("vendor/land.json")]);
-  land = coastline(polygons);
-  startPredictor(polygons);
-  index = data.filter(e => Object.hasOwn(names, e.region)).sort((a, b) => b.day.localeCompare(a.day));
-  const query = new URLSearchParams(location.search);
-  for (const r of Object.keys(names)) if (days(r).length) $("region").add(new Option(names[r], r));
+  index = data.filter(e => Object.hasOwn(REGIONS, e.region)).sort((a, b) => b.day.localeCompare(a.day));
   if (!index.length) throw Error("empty index");
-  $("region").disabled = $("day").disabled = false;
-  const list = days(query.get("region") || $("region").value);
+  view = views.outline = createOutline($("outline"), polygons, handlers);
+  for (const [id, { name }] of Object.entries(REGIONS)) if (days(id).length) $("region").add(new Option(name, id));
+  $("region").disabled = false;
+  const query = new URLSearchParams(location.search),
+    chosen = "_ajs".indexOf(query.get("kind") || "a");
+  if (chosen > 0) $("kind").querySelector(`[value="${chosen}"]`).checked = true;
+  if (query.get("view") === "streets") $("view").querySelector("[value=streets]").checked = true;
+  const list = days(query.get("region"));
   choose(list.find(e => e.day === query.get("day")) || list[0] || days($("region").value)[0]);
-  document.fonts.ready.then(redraw);
-} catch {
+  if (picked("view") === "streets") switchView();
+  document.fonts.ready.then(() => view.redraw());
+} catch (error) {
+  console.error(error);
   message("Atlas unavailable");
   $("summary").textContent = "Serve the complete site over HTTP, including data and vendor files.";
 }

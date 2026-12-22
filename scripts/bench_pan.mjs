@@ -14,12 +14,12 @@ try {
     page.on("pageerror", e => errors.push(e.message));
     await page.goto(new URL("?region=baltic&day=2026-12-18", base).href);
     await page.locator("#summary b").waitFor();
-    await page.locator("#map").scrollIntoViewIfNeeded();
+    await page.locator("#outline").scrollIntoViewIfNeeded();
     const results = await page.evaluate(async () => {
-      if (document.querySelector("#region").value !== "baltic" || document.querySelector("#day").value !== "2026-12-18")
+      if (document.querySelector("#region").value !== "baltic" || document.querySelector("#strip :checked").value !== "2026-12-18")
         throw Error("Use a checkout containing the December 18 Baltic grid");
       await document.fonts.ready;
-      const canvas = document.querySelector("#map"),
+      const canvas = document.querySelector("#outline"),
         rect = canvas.getBoundingClientRect();
       const samples = [];
       const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())));

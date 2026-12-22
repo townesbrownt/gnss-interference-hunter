@@ -1,20 +1,24 @@
 import { eligible, share, survives, STRIDE } from "./coverage.mjs";
 
+// [label, color, smallest value in the class]. Both map views classify with these numbers.
+const NONE = 1e-12; // separates "no aircraft" from the smallest possible share, and absorbs rounding at a class edge
 export const dayScale = [
-  ["0%", "#8eb9aa"],
-  [">0–5%", "#047a6b"],
-  ["5–15%", "#e9ae32"],
-  ["15–30%", "#ed642d"],
-  ["30–60%", "#be351e"],
-  ["≥60%", "#66202a"],
+  ["0%", "#8eb9aa", -Infinity],
+  [">0–5%", "#047a6b", NONE],
+  ["5–15%", "#e9ae32", 0.05],
+  ["15–30%", "#ed642d", 0.15],
+  ["30–60%", "#be351e", 0.3],
+  ["≥60%", "#66202a", 0.6],
 ];
 export const deltaScale = [
-  ["≤−10", "#175565"],
-  ["Decrease", "#55a7a3"],
-  ["Equal", "#b6bfaf"],
-  ["Increase", "#e78242"],
-  ["≥+10", "#a82c1a"],
+  ["≤−10", "#175565", -Infinity],
+  ["Decrease", "#55a7a3", -0.1 + NONE],
+  ["Equal", "#b6bfaf", -NONE],
+  ["Increase", "#e78242", NONE],
+  ["≥+10", "#a82c1a", 0.1 - NONE],
 ];
+export const classify = (scale, value) => scale.findLastIndex(([, , from]) => value >= from);
+export const PAPER = { sea: "#bcd8d0", land: "#f1ecd9", coast: "#77978a", ink: "#122721", source: "#551854" };
 
 export function coastline(polygons) {
   const land = new Path2D();
@@ -28,7 +32,7 @@ export function coastline(polygons) {
 }
 
 // Both the visible fallback and speculative worker use the same projection and filters.
-export function paintLayer(layer, land, grid, { p, ratio, width, height, zoom, k, cutoff, both, strict, rings }) {
+export function paintLayer(layer, land, grid, { p, ratio, width, height, zoom, k, cutoff, both, strict }) {
   const ctx = layer.getContext("2d", { alpha: false, willReadFrequently: true });
   const padX = Math.min(320, Math.ceil(width * 0.4)),
     padY = Math.min(260, Math.ceil(height * 0.4));
@@ -45,12 +49,12 @@ export function paintLayer(layer, land, grid, { p, ratio, width, height, zoom, k
     X = lon => ox + x * lon,
     Y = lat => oy - y * lat;
   ctx.setTransform(density, 0, 0, density, 0, 0);
-  ctx.fillStyle = "#bcd8d0";
+  ctx.fillStyle = PAPER.sea;
   ctx.fillRect(0, 0, layerWidth, layerHeight);
   ctx.save();
   ctx.transform(x / 1000, 0, 0, -y / 1000, ox, oy);
-  ctx.fillStyle = "#f1ecd9";
-  ctx.strokeStyle = "#77978a";
+  ctx.fillStyle = PAPER.land;
+  ctx.strokeStyle = PAPER.coast;
   ctx.lineWidth = 800 / y;
   ctx.fill(land, "evenodd");
   ctx.stroke(land);
@@ -85,27 +89,7 @@ export function paintLayer(layer, land, grid, { p, ratio, width, height, zoom, k
         margin = y * 0.15;
       if (px < -margin || px > layerWidth + margin || py < -margin || py > layerHeight + margin) continue;
       const f = strict && !survives(c, i, k) ? 0 : share(c, i, k, both);
-      const bin = both
-        ? f <= -0.1 + 1e-12
-          ? 0
-          : f < 0
-            ? 1
-            : f === 0
-              ? 2
-              : f < 0.1 - 1e-12
-                ? 3
-                : 4
-        : f === 0
-          ? 0
-          : f < 0.05
-            ? 1
-            : f < 0.15
-              ? 2
-              : f < 0.3
-                ? 3
-                : f < 0.6
-                  ? 4
-                  : 5;
+      const bin = classify(scale, f);
       // Bound fill complexity even when thousands of neighboring cells share a color.
       const group = paths[bin];
       if (!group.length || group.at(-1).size === 64) group.push({ path: new Path2D(), size: 0 });
@@ -127,25 +111,6 @@ export function paintLayer(layer, land, grid, { p, ratio, width, height, zoom, k
         }
       }
     });
-    if (rings && grid.sources) {
-      ctx.save();
-      for (const {
-        center: [lat, lon],
-        radius,
-      } of grid.sources) {
-        const ry = (y * radius) / 111.195,
-          rx = (x * radius) / (111.195 * Math.cos((lat * Math.PI) / 180));
-        ctx.beginPath();
-        ctx.ellipse(X(lon), Y(lat), rx, ry, 0, 0, 2 * Math.PI);
-        ctx.fillStyle = "#56145218";
-        ctx.fill();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = "#551854";
-        ctx.setLineDash([6, 3]);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
   }
   return { layer, y, ox, oy, padX, padY, density, w, h, step };
 }

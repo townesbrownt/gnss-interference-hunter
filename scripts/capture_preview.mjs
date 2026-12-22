@@ -10,8 +10,8 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
   const p = await browser.newPage({ viewport: { width: 1280, height: 940 }, reducedMotion: "reduce" });
   await p.route("**/*", r => r.request().url().startsWith(base.href) ? r.continue() : r.abort());
-  await p.goto(new URL("index.html?region=baltic&day=2026-12-17", base).href);
-  await p.waitForFunction(() => !!document.querySelector("#summary b") && document.querySelector("#day").value === "2026-12-17");
+  await p.goto(new URL("index.html?region=baltic&day=2026-12-13", base).href);
+  await p.waitForFunction(() => !!document.querySelector("#summary b") && document.querySelector("#strip :checked").value === "2026-12-13");
   await p.evaluate(async () => {
     await document.fonts.ready;
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));

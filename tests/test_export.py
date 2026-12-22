@@ -23,7 +23,7 @@ def test_export_writes_cells_with_enough_aircraft_and_index(tmp_path):
     assert json.loads(out.read_text())["cells"] == {c1: [10, 4, 3, 1]}
     export(f, tmp_path / "site", today=dt.date(2026, 12, 17))  # re-export does not duplicate the index entry
     assert json.loads((tmp_path / "site/data/index.json").read_text()) == [
-        {"region": "baltic", "day": "2026-12-15", "sources": False}]
+        {"region": "baltic", "day": "2026-12-15", "sources": False, "counts": [1, 1, 1, 1]}]
 
 
 def test_export_refuses_days_inside_the_delay(tmp_path):

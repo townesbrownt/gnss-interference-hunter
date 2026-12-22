@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>GNSS Interference Hunter · Daily atlas</title>
-  <meta name="description" content="Explore delayed daily reports of navigation trouble by region, aircraft coverage and change since an earlier day.">
+  <title>GNSS Interference Hunter · Interference atlas</title>
+  <meta name="description" content="Where aircraft reported GPS trouble, day by day, and where the jammers likely are. Built from public aircraft data.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 24'><circle cx='20' cy='12' r='10' fill='%23086b5e'/><circle fill='%23e75024' cx='34' cy='4' r='4'/></svg>">
   <link rel="stylesheet" href="atlas.css">
   <script defer src="vendor/h3.js"></script>
   <script type="module" src="atlas.mjs"></script>
@@ -13,25 +14,23 @@
 <main>
   <div class="mast">
     <div class="brand"><svg viewBox="0 0 40 24" aria-hidden="true"><circle cx="20" cy="12" r="10" fill="#086b5e"/><ellipse cx="20" cy="12" rx="19" ry="5" fill="none" stroke="currentColor" stroke-width="1.8" transform="rotate(-19 20 12)"/><circle fill="#e75024" cx="34" cy="4" r="4"/></svg>GNSS Interference Hunter</div>
-    <nav aria-label="Atlas views"><a href="#atlas" aria-current="page">Daily atlas</a><a href="detail.html" id="detail">Street map ↗</a><a href="#method">Method</a></nav>
+    <nav aria-label="Site"><a href="#atlas">Atlas</a><a href="#method">Method</a><a href="https://github.com/townesbrownt/gnss-interference-hunter/blob/main/docs/validation.md">Validation</a><a href="https://github.com/townesbrownt/gnss-interference-hunter">Code</a></nav>
   </div>
   <header>
     <div><p class="eyebrow">Aircraft observations &nbsp; / &nbsp; Delayed data</p>
       <h1>Interference atlas</h1>
-      <p>Explore where aircraft reported navigation trouble. Compare two days using only areas with enough observations on both.</p>
+      <p>Where aircraft reported GPS trouble, day by day, and where the jammers likely are.</p>
     </div>
     <img src="plate.svg" alt="" width="480" height="158">
   </header>
   <div id="atlas">
     <aside aria-label="Map settings">
-      <section>
-        <label for="region" class="label">Region</label>
-        <select id="region" disabled></select>
-        <label for="day" class="label">Observation day · UTC</label>
-        <div class="dates"><button id="prev" aria-label="Earlier day" disabled>←</button><select id="day" disabled></select><button id="next" aria-label="Later day" disabled>→</button></div>
+      <section class="report">
+        <div id="summary" role="status">Loading public observations…</div>
+        <div id="context"></div>
       </section>
       <section>
-        <fieldset id="kind"><legend class="label">Reported event</legend>
+        <fieldset id="kind" class="seg"><legend class="label">Reported event</legend>
           <label><input type="radio" name="type" value="1" checked><span>All</span></label>
           <label><input type="radio" name="type" value="2"><span>Jamming</span></label>
           <label><input type="radio" name="type" value="3"><span>Spoofing</span></label>
@@ -45,39 +44,47 @@
         <input id="support" type="range" min="3" max="100" value="3" step="1" aria-describedby="note">
         <p id="note">Blank areas lack qualifying observations. They may still be affected.</p>
       </section>
-      <section class="report">
-        <div id="summary" role="status">Loading public observations…</div>
-        <div id="context"></div>
-      </section>
-      <div id="sources" hidden>
-        <label class="check"><input type="checkbox" id="rings">Estimated source areas</label>
+      <section id="sources">
+        <label class="check"><input type="checkbox" id="rings" checked><strong>Likely jammers</strong></label>
         <p id="sourceNote"></p>
-      </div>
-      <a id="recent" hidden href="detail.html">Latest Baltic estimates →</a>
+        <ol id="sourceList"></ol>
+        <button id="recent" class="link" hidden></button>
+      </section>
     </aside>
     <section id="figure" aria-label="Daily map">
-      <div class="caption"><strong id="regionTitle">Regional map</strong><span id="dateTitle">UTC</span></div>
+      <div class="caption">
+        <select id="region" aria-label="Region" disabled></select>
+        <span id="dateTitle">UTC</span>
+        <fieldset id="view" class="seg"><legend class="hide">Map background</legend>
+          <label><input type="radio" name="view" value="outline" checked><span>Outline</span></label>
+          <label><input type="radio" name="view" value="streets"><span>Streets</span></label>
+        </fieldset>
+      </div>
       <div id="frame">
-        <canvas id="map" tabindex="0" role="img" aria-label="Aircraft observations. Use arrow keys to pan, plus and minus to zoom, Home to reset." aria-describedby="summary"></canvas>
+        <canvas id="outline" tabindex="0" role="img" aria-label="Aircraft observations. Use arrow keys to pan, plus and minus to zoom, Enter to inspect the center, Home to reset." aria-describedby="summary"></canvas>
+        <div id="streets" hidden></div>
         <div class="zoom"><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button><button id="home" aria-label="Reset view">⌂</button></div>
         <div id="message" role="status">Drawing the atlas…</div>
-        <div id="tip" hidden></div>
+        <div id="tip" role="status" hidden></div>
       </div>
       <div class="key"><span id="scaleTitle">Share of aircraft affected</span><div id="scale"></div></div>
-      <p class="help">Select a cell to inspect it. Drag to pan or use the zoom controls. The street map uses online tiles and shows all published cells.</p>
+      <fieldset id="days"><legend class="label"><span id="daysTitle">Observation day · UTC</span></legend><div id="strip"></div></fieldset>
+      <p class="help">Bars show the share of published cells with at least one affected aircraft that day. A purple dot marks days with jammer estimates.</p>
     </section>
   </div>
   <footer id="method">
     <h2>Reading the atlas</h2>
     <div class="notes">
-      <p><b>Evidence.</b> A cell counts distinct aircraft. Nearby events on other aircraft must corroborate a report. “All” includes unknown events. Labels are hypotheses, and one aircraft may contribute to several labels.</p>
-      <p><b>Change.</b> The difference in affected share is in percentage points (pp) from the preceding available date. Routes, fleets and receiver coverage can change. A rise alone cannot establish interference. The sensitivity check keeps the aircraft totals fixed and gives no statistical confidence level.</p>
-      <p><b>Publication.</b> Daily H3 resolution 6 cells require three aircraft and a full UTC day after the observation day. Baltic source estimates wait seven full UTC days, use resolution 5 centers and round uncertainty up in 5 km steps.</p>
+      <p><b>Evidence.</b> Each cell covers about 36 km² and counts distinct aircraft over one UTC day. An aircraft is affected if its GPS integrity collapsed, if it lost its own position while still being heard, or if its position was shown to be false. At least two other aircraft nearby must report trouble too. “All” includes events that fit neither label. Labels are hypotheses, and one aircraft may count under several.</p>
+      <p><b>Change.</b> The difference in affected share is in percentage points (pp) from the preceding available date. Routes, fleets and receiver coverage can change, so a rise alone cannot establish interference. The sensitivity check keeps the aircraft totals fixed and gives no statistical confidence level.</p>
+      <p><b>Likely jammers.</b> A numbered marker is the best estimate of where a ground jammer would have to be to explain which aircraft lost GPS and which did not. At least two separate six-hour periods must agree. The dashed ring is meant to hold the true position about 95% of the time, judged on simulated jammers, and is drawn wider when part of the day points elsewhere. Several transmitters close together appear as one. East of about 30° E estimates are less exact. No marker does not mean no jammer.</p>
+      <p><b>Publication.</b> Daily H3 resolution 6 cells require three aircraft and a full UTC day after the observation day. Jammer estimates are published for the Baltic only, wait seven full UTC days, use resolution 5 centers (about 250 km²) and round uncertainty up in 5 km steps.</p>
     </div>
     <p>Aircraft data from <a href="https://www.adsb.lol/">adsb.lol</a> under <a href="https://opendatacommons.org/licenses/odbl/1.0/">ODbL 1.0</a> ·
-      Boundaries from <a href="https://www.naturalearthdata.com/">Natural Earth</a> via world-atlas ·
-      <a href="https://github.com/townesbrownt/gnss-interference-hunter/blob/main/docs/validation.md">Validation and limits</a> ·
-      <a href="https://github.com/townesbrownt/gnss-interference-hunter">Code (MIT)</a></p>
+      Outline from <a href="https://www.naturalearthdata.com/">Natural Earth</a> via world-atlas ·
+      Streets from <a href="https://openfreemap.org/">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/">OpenMapTiles</a>, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors ·
+      Shares run higher than <a href="https://gpsjam.org/">gpsjam.org</a>’s because lost positions count too ·
+      Code MIT</p>
   </footer>
 </main>
 </body>

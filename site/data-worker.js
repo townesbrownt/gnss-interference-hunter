@@ -7,7 +7,7 @@ async function read({ region, day }, sources = false) {
   if (!response.ok) throw Error("Missing public file");
   const data = await response.json();
   if (sources) {
-    if (region !== "baltic" || data.res !== 5) throw Error("Unexpected source layer");
+    if (data.res !== 5) throw Error("Unexpected source layer");
     return data.sources.map(({ cell, windows, radius_km: radius }) => {
       if (h3.getResolution(cell) !== 5 || windows < 2 || !(radius > 0) || radius % 5)
         throw Error("Invalid source");
@@ -24,7 +24,7 @@ onmessage = async ({ data: { entry, previous } }) => {
       import("./coverage.mjs"),
       read(entry),
       previous ? read(previous).catch(() => null) : null,
-      entry.region === "baltic" && entry.sources ? read(entry, true).catch(() => null) : null,
+      entry.sources ? read(entry, true).catch(() => null) : null,
     ]);
     const ids = Object.keys(cells);
     // Reserve up to 10 vertices per H3 cell. Never round an ID to a JS number.

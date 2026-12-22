@@ -1,177 +1,35 @@
-[
- {
-  "region": "middle_east",
-  "day": "2026-12-20",
-  "sources": false
- },
- {
-  "region": "east_med",
-  "day": "2026-12-20",
-  "sources": false
- },
- {
-  "region": "black_sea",
-  "day": "2026-12-20",
-  "sources": false
- },
- {
-  "region": "baltic",
-  "day": "2026-12-20",
-  "sources": false
- },
- {
-  "region": "middle_east",
-  "day": "2026-12-19",
-  "sources": false
- },
- {
-  "region": "east_med",
-  "day": "2026-12-19",
-  "sources": false
- },
- {
-  "region": "black_sea",
-  "day": "2026-12-19",
-  "sources": false
- },
- {
-  "region": "baltic",
-  "day": "2026-12-19",
-  "sources": false
- },
- {
-  "region": "middle_east",
-  "day": "2026-12-18",
-  "sources": false
- },
- {
-  "region": "east_med",
-  "day": "2026-12-18",
-  "sources": false
- },
- {
-  "region": "black_sea",
-  "day": "2026-12-18",
-  "sources": false
- },
- {
-  "region": "baltic",
-  "day": "2026-12-18",
-  "sources": false
- },
- {
-  "region": "middle_east",
-  "day": "2026-12-17",
-  "sources": false
- },
- {
-  "region": "east_med",
-  "day": "2026-12-17",
-  "sources": false
- },
- {
-  "region": "black_sea",
-  "day": "2026-12-17",
-  "sources": false
- },
- {
-  "region": "baltic",
-  "day": "2026-12-17",
-  "sources": false
- },
- {
-  "region": "middle_east",
-  "day": "2026-12-16",
-  "sources": false
- },
- {
-  "region": "east_med",
-  "day": "2026-12-16",
-  "sources": false
- },
- {
-  "region": "black_sea",
-  "day": "2026-12-16",
-  "sources": false
- },
- {
-  "region": "baltic",
-  "day": "2026-12-16",
-  "sources": false
- },
- {
-  "region": "middle_east",
-  "day": "2026-12-15",
-  "sources": false
- },
- {
-  "region": "east_med",
-  "day": "2026-12-15",
-  "sources": false
- },
- {
-  "region": "black_sea",
-  "day": "2026-12-15",
-  "sources": false
- },
- {
-  "region": "baltic",
-  "day": "2026-12-15",
-  "sources": false
- },
- {
-  "region": "baltic",
-  "day": "2026-12-14",
-  "sources": true
- },
- {
-  "region": "baltic",
-  "day": "2026-12-13",
-  "sources": true
- },
- {
-  "region": "baltic",
-  "day": "2026-12-12",
-  "sources": true
- },
- {
-  "region": "middle_east",
-  "day": "2026-12-11",
-  "sources": false
- },
- {
-  "region": "east_med",
-  "day": "2026-12-11",
-  "sources": false
- },
- {
-  "region": "black_sea",
-  "day": "2026-12-11",
-  "sources": false
- },
- {
-  "region": "baltic",
-  "day": "2026-12-11",
-  "sources": true
- },
- {
-  "region": "middle_east",
-  "day": "2026-12-10",
-  "sources": false
- },
- {
-  "region": "east_med",
-  "day": "2026-12-10",
-  "sources": false
- },
- {
-  "region": "black_sea",
-  "day": "2026-12-10",
-  "sources": false
- },
- {
-  "region": "baltic",
-  "day": "2026-12-10",
-  "sources": true
- }
-]
+[{"region":"middle_east","day":"2026-12-20","sources":false,"counts":[6116,2706,2647,0]},
+{"region":"east_med","day":"2026-12-20","sources":false,"counts":[7713,1196,1115,0]},
+{"region":"black_sea","day":"2026-12-20","sources":false,"counts":[4328,2867,2829,0]},
+{"region":"baltic","day":"2026-12-20","sources":false,"counts":[17895,12417,12301,93]},
+{"region":"middle_east","day":"2026-12-19","sources":false,"counts":[5821,2768,2705,11]},
+{"region":"east_med","day":"2026-12-19","sources":false,"counts":[7217,1231,1175,0]},
+{"region":"black_sea","day":"2026-12-19","sources":false,"counts":[4395,2938,2897,0]},
+{"region":"baltic","day":"2026-12-19","sources":false,"counts":[17865,11764,11551,133]},
+{"region":"middle_east","day":"2026-12-18","sources":false,"counts":[5788,2300,2193,0]},
+{"region":"east_med","day":"2026-12-18","sources":false,"counts":[6986,630,611,0]},
+{"region":"black_sea","day":"2026-12-18","sources":false,"counts":[4085,2286,2266,0]},
+{"region":"baltic","day":"2026-12-18","sources":false,"counts":[16711,11547,11317,0]},
+{"region":"middle_east","day":"2026-12-17","sources":false,"counts":[5875,2953,2908,0]},
+{"region":"east_med","day":"2026-12-17","sources":false,"counts":[7454,1059,1043,0]},
+{"region":"black_sea","day":"2026-12-17","sources":false,"counts":[4225,2479,2414,0]},
+{"region":"baltic","day":"2026-12-17","sources":false,"counts":[17268,11401,11233,0]},
+{"region":"middle_east","day":"2026-12-16","sources":false,"counts":[5988,2263,2157,0]},
+{"region":"east_med","day":"2026-12-16","sources":false,"counts":[7835,865,831,0]},
+{"region":"black_sea","day":"2026-12-16","sources":false,"counts":[4332,2634,2527,0]},
+{"region":"baltic","day":"2026-12-16","sources":false,"counts":[16458,10220,9889,0]},
+{"region":"middle_east","day":"2026-12-15","sources":false,"counts":[5755,2337,2320,0]},
+{"region":"east_med","day":"2026-12-15","sources":false,"counts":[7202,1213,1125,0]},
+{"region":"black_sea","day":"2026-12-15","sources":false,"counts":[4216,2512,2425,0]},
+{"region":"baltic","day":"2026-12-15","sources":false,"counts":[16175,10251,10058,111]},
+{"region":"baltic","day":"2026-12-14","sources":true,"counts":[17444,11593,11436,0]},
+{"region":"baltic","day":"2026-12-13","sources":true,"counts":[17513,12189,11917,99]},
+{"region":"baltic","day":"2026-12-12","sources":true,"counts":[17061,10606,10350,98]},
+{"region":"middle_east","day":"2026-12-11","sources":false,"counts":[5632,2848,2803,0]},
+{"region":"east_med","day":"2026-12-11","sources":false,"counts":[6839,1085,938,0]},
+{"region":"black_sea","day":"2026-12-11","sources":false,"counts":[4433,2590,2521,0]},
+{"region":"baltic","day":"2026-12-11","sources":true,"counts":[17344,11675,11485,0]},
+{"region":"middle_east","day":"2026-12-10","sources":false,"counts":[5223,3311,3280,0]},
+{"region":"east_med","day":"2026-12-10","sources":false,"counts":[6134,1741,1703,0]},
+{"region":"black_sea","day":"2026-12-10","sources":false,"counts":[4319,2319,2252,0]},
+{"region":"baltic","day":"2026-12-10","sources":true,"counts":[16842,10384,10136,0]}]

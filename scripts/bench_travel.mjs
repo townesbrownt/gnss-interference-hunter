@@ -23,9 +23,9 @@ try {
     }, enabled);
     await p.goto(new URL("?region=baltic&day=2026-12-18", process.argv[2]).href);
     await p.locator("#summary b").waitFor();
-    assert.equal(await p.inputValue("#day"), "2026-12-18");
+    assert.equal(await p.inputValue("#strip :checked"), "2026-12-18");
     assert.equal(await p.inputValue("#region"), "baltic");
-    const map = p.locator("#map");
+    const map = p.locator("#outline");
     await map.scrollIntoViewIfNeeded();
     const r = await map.boundingBox(),
       x = r.x + r.width / 2,
@@ -99,7 +99,7 @@ try {
     await p.mouse.down();
     await p.mouse.move(x + 120, y);
     await p.mouse.up();
-    await p.click("#prev");
+    await p.click("#strip label:has([value='2026-12-17'])");
     await p.locator("#summary b").waitFor();
     // Jump straight into the old prediction after the date change. A stale
     // result would now be drawn before any new prediction could replace it.
@@ -109,7 +109,7 @@ try {
     await p.mouse.move(x + 180, y);
     await p.mouse.up();
     const other = await shot();
-    assert.notEqual(await p.inputValue("#day"), "2026-12-18");
+    assert.notEqual(await p.inputValue("#strip :checked"), "2026-12-18");
     await p.check("#compare");
     await p.uncheck("#compare");
     assert.ok(other === (await shot()));
