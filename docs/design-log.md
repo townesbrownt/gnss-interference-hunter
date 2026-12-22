@@ -265,3 +265,9 @@ Keep the current capabilities and limitations at the top of the README and link 
 - On the map: marks show where aircraft claimed to be. The page says that the aircraft, and possibly the transmitter, were elsewhere. No spoofer position is estimated.
 - Publishing: a spot is a resolution 6 daily cell with a count of at least four aircraft, inside the existing policy for daily cells. Times stay local, as hourly grids do.
 - Views draw "marks" without knowing what they mean, so the jammer and false position layers share one implementation in each view.
+
+## 2026-12-22 · Not combining days, and still Baltic only
+- Decision: keep one source fit per day, for the Baltic only. A working version that fits two days together was tested and removed (commit b1f7475, results in `docs/validation.md`).
+- Why: the reason to combine was a closer position, and the trials did not show one. More days do not add directions to look from, since the same routes and the same blind spots repeat. It did find more of the jammers that stayed put, but the rings grew, a jammer that moved could be merged into one mark, and the daily job would have to keep files between runs. The strip and the Play button already show whether a source comes back.
+- A trap worth remembering: the first version of the test compared the combined error with the mean error of the two days and "won" every time. The error of an average position can never exceed the average error, so that test could not fail. It now compares with the latest day alone.
+- Other regions: the sources reported there are too often false. The next thing to try is new evidence: an aircraft that vanishes and reappears along its route may have been jammed in between. That needs a way to tell jamming from plain gaps in receiver coverage.

@@ -313,4 +313,27 @@ How often airborne aircraft shared one cell of about 1 km within the same 10 sec
   - Of the 113 aircraft missed under slow drift (the script prints this), 80 never got 10 km from their true position, the distance the detector needs, and 19 were beyond it for less than the 60 seconds it needs.
   - Without MLAT, two aircraft are labelled spoofing even with no spoofer. They are most of the false labels in that column.
   - The first row replaces the earlier 0.949 / 0.994. The spoofer positions are drawn from the region box, which was widened on December 18, so the same seed now places them elsewhere. The Baltic day itself still uses the smaller box.
+- **Days the rule was not tuned on.** The daily job ran again for December 11 to 20, so all 44 published region-days (four regions, 11 days) carry the check. The list is `spots` in `site/data/<region>/<day>.json`.
+  - Eastern Mediterranean: the same resolution 6 cell beside Queen Alia airport on 5 of 11 days, claimed by 11 to 125 aircraft. No other cell in the region.
+  - Middle East: 10 of 11 days, at changing places around the Gulf.
+  - Black Sea: none on 11 days.
+  - Baltic: one cell in the east of the St Petersburg area on 3 of 11 days, claimed by only 4 or 5 aircraft. The repetition suggests a real cause, but this is close to the threshold and has not been examined point by point.
 - **Not shown.** Precision against a ground truth on real days, which does not exist here. The thresholds were chosen on these same eight region-days. See the next section for days they were not chosen on. The rule says nothing about where the spoofer is.
+
+## Combining days, and jammers beyond the Baltic · December 22
+
+Neither is on the map. The code is commit b1f7475. Check it out and run `uv run python scripts/days_eval.py TRIALS SEED REGION` with the local December 10 and 15 files. Each trial plants 0 to 3 jammers in both days. Half stay put, a quarter move 15 to 150 km between the days and a quarter are on for one day only. Hours, range and edge differ between days. "Combined" links the six-hour windows of both days, requires a source on both, and fits one position to all of them.
+
+| Region (trials, seed) | Planted jammers that stayed put: found on an average single day / combined | Single-day sources: reported, false | Combined sources: reported, false |
+| --- | --- | --- | --- |
+| Baltic (60, 5) | 0.61 / 0.73 of 44 | 105, 2 | 40, 1 |
+| Baltic (60, 6) | 0.54 / 0.68 of 47 | 95, 0 | 38, 0 |
+| Eastern Mediterranean (24, 7) | 0.12 / 0.14 of 21 | 9, 2 | 3, 0 |
+| Middle East (24, 7) | 0.05 / 0.05 of 21 | 7, 3 | 3, 2 |
+| Black Sea (24, 7) | 0.02 / 0.00 of 21 | 2, 0 | 0 |
+
+- **Combining finds more, but is no closer.** For the 18 Baltic jammers found both ways (seed 6), the median error was 5.2 km from the second day alone and 4.7 km combined. Combining was better in 9 of 18. The median 95% radius grew from 28.8 to 35.5 km.
+- **A moved jammer can be merged.** Over both Baltic runs, 13 that moved were reported as one source, and 11 of those radii held both positions.
+- **Storage** is not the obstacle. The thinned evidence of a Baltic day took 1.5 MB, against 3.4 GB for that day's raw release.
+- **Outside the Baltic** few jammers are found, and 5 of the 18 single-day sources were false. Jammed aircraft disappear there, because almost nothing tracks them without GPS. Two days have the same gap. The region allowlist stays Baltic only.
+- **Not shown.** Three or more days, days next to each other, or real transmitters. Only two days of traffic were available locally.

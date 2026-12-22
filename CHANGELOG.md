@@ -5,7 +5,8 @@ Progress log for the project, newest first. One entry per working session or mil
 ## 2026-12-22 · False positions
 
 - Detection now finds spoofing where four or more aircraft at different heights claim one spot at the same moment. It needs no MLAT, so it works in the Middle East. It labels 355 real events in the eight region-days kept locally, where the detector had found none.
-- The atlas has a "False positions" list and lettered markers next to the likely jammers. Published days carry a `spots` list. Seven of the eight local region-days were exported again. Older days say "Not checked".
+- The atlas has a "False positions" list and lettered markers next to the likely jammers. Published days carry a `spots` list. Published days from December 10 on were processed again, which also filled the missing days of three regions.
+- Fitting jammers to several days at once, and jammers outside the Baltic, were tested and left out (`docs/validation.md`).
 - A Play button steps through a region's days.
 - Fixed switching between outline and streets while a day or the map was loading, retrying a failed day, and inspecting a cell on streets from the keyboard.
 - `spoofing_eval.py` also tests slow drift and one shared target, each with and without MLAT.

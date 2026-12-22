@@ -66,7 +66,7 @@ The evaluation below uses December 15, 2026 observations unless otherwise noted.
 | Several jammers at once, as on the map (160 synthetic days, position fit not tuned on them) | median error 4.7 and 6.2 km across the Baltic, 9.1 and 9.6 km near St Petersburg, where aircraft are tracked from one side only; 1 of 84 reported sources false; 27 of 32 findable jammers found across the Baltic, about half in the St Petersburg runs |
 | Jammer position from aircraft (40 synthetic trials) | median error 2.7 km, 90th percentile 6.6 km; 95% ellipse held the truth in 19 of 20 held-out trials |
 | Real events kept on the day | 3,035 jamming, 126 unknown, 116 spoofing (45 in the Eastern Mediterranean, 71 in the Middle East, none in the Black Sea or the smaller Baltic box) |
-| Real spoofing seen as crowds on one spot | 45 aircraft, from under 1,000 to 41,000 ft, claimed one spot beside Amman's Queen Alia airport. The same cell came up on four of the first eleven days. [OPSGROUP's pilot reports](https://ops.group/dashboard/wp-content/uploads/2024/09/GPS-Spoofing-Technical-Guide-WG2024-OG2.pdf) name the same airport as the usual false position since August 2024 |
+| Real spoofing seen as crowds on one spot | 45 aircraft, from under 1,000 to 41,000 ft, claimed one spot beside Amman's Queen Alia airport. The same cell came up on five of the eleven days from December 10 to 20. [OPSGROUP's pilot reports](https://ops.group/dashboard/wp-content/uploads/2024/09/GPS-Spoofing-Technical-Guide-WG2024-OG2.pdf) name the same airport as the usual false position since August 2024 |
 
 The Baltic figures for 2026-12-15 use the smaller box in place before 2026-12-18 (see [validation](docs/validation.md)).
 

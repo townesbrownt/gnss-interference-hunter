@@ -15,10 +15,6 @@ at least MIN_WINDOWS windows of the day. `refine` then fits one position per fou
 windows at once. It also allows for jammed aircraft that vanish: where no MLAT exists, an aircraft that
 loses GPS usually disappears from the data, so "only healthy aircraft seen" is weak evidence there.
 
-Several days can be combined: the same linking and the same final fit run over the windows of all of them, and a
-source must then be found on at least MIN_DAYS days. Each run keeps its day's evidence (thinned aircraft points,
-no estimates) in data/evidence/ and uses whatever the COMBINE_DAYS - 1 days before it left there.
-
 Usage: uv run python -m gnss_hunter.sources data/parquet/baltic/2026-12-15.parquet
 Writes data/sources/<region>/<day>.json at full precision, for local study only. That folder is
 git-ignored; `export` applies the publishing policy (resolution 5, 7 days late).
@@ -39,7 +35,7 @@ from gnss_hunter.aggregate import region_day
 from gnss_hunter.detect import mlat_file
 from gnss_hunter.geo import KM_PER_DEG, ground_km, horizon_km
 from gnss_hunter.ingest import REGIONS, be_gentle
-from gnss_hunter.localize import JAMMER_H_M, Data, MIN_S_KM, ellipse, prepare
+from gnss_hunter.localize import JAMMER_H_M, MIN_S_KM, ellipse, prepare
 
 WINDOW_H = 6
 FOLDS = 8
@@ -51,8 +47,6 @@ MIN_AIRCRAFT = 20  # affected aircraft this source explains best, per window (a 
 MIN_STRENGTH = 0.3  # share of aircraft affected well inside the source's reach
 MAX_R95_KM = 50.0
 MIN_WINDOWS = 2
-MIN_DAYS = 2  # when days are combined: a source must be found on this many of them
-COMBINE_DAYS = 3  # the day itself and the ones before it
 DISPUTE_KM = 150.0  # a window without this source that points this close may mean the same jammer: the radius must reach it
 TWIN_KM = 20.0  # fitted positions this close are one jammer, even if one window saw two
 LINK_KM = 50.0  # estimates from different windows closer than this are the same source
@@ -161,9 +155,8 @@ def good(s, bbox):
             and bbox[0] <= s["lat"] <= bbox[1] and bbox[2] <= s["lon"] <= bbox[3])
 
 
-def link(windows, days=None):
-    """Group estimates from different windows into sources seen in at least MIN_WINDOWS of them, and, when the
-    windows come from several days (days: one label per window), on at least MIN_DAYS of those days.
+def link(windows):
+    """Group estimates from different windows into sources seen in at least MIN_WINDOWS of them.
 
     windows: one list of estimates per window. Position: mean weighted by 1/r95². Radius: the larger of
     the best single window's r95 and the distance to the furthest member, so disagreement widens it.
@@ -178,7 +171,7 @@ def link(windows, days=None):
             if w not in group and ground_km(seed["lat"], seed["lon"], s["lat"], s["lon"]) <= LINK_KM:
                 group[w] = s
         left = [t for t in left if not any(t[0] is g for g in group.values())]
-        if len(group) < MIN_WINDOWS or (days and len({days[w] for w in group}) < MIN_DAYS):
+        if len(group) < MIN_WINDOWS:
             continue
         g = list(group.values())
         wt = np.array([1 / max(s["r95_km"], 1.0) ** 2 for s in g])
@@ -211,7 +204,7 @@ def _logit(a):
 def refine(found, windows, data, cover):
     """One position per found source, fitted to every window it was seen in, with a fresh jackknife radius.
 
-    windows: all estimates per window; data: the matching localize.Data (or None); cover: mlat_cover() for each window.
+    windows: all estimates per window; data: the matching localize.Data (or None); cover: mlat_cover().
     Range, strength, edge and background stay free per window, and a window's other sources are fitted along.
     A jammed aircraft is visible with probability v (1 in `cover`, a fitted v0 elsewhere), so the share of
     VISIBLE aircraft that are affected is P v / (1 - P + P v).
@@ -247,7 +240,7 @@ def refine(found, windows, data, cover):
             continue
         terms += [(place(s), reach(s)) for s in left]
         lat, lon = d.to_latlon(d.x, d.y)
-        seen = np.array([c in cover[w] for c in cells(lat, lon)], float)
+        seen = np.array([c in cover for c in cells(lat, lon)], float)
         parts.append((edge, terms, *xy(lat, lon), horizon_km(JAMMER_H_M, d.alt_m), seen, d.affected, d.aircraft))
     lo, hi = np.array(lo, float), np.array(hi, float)
     ids = np.unique(np.concatenate([q[-1] for q in parts]))
@@ -309,11 +302,11 @@ def refine(found, windows, data, cover):
     return out
 
 
-def locate(windows, data, bbox, cover, days=None):
+def locate(windows, data, bbox, cover):
     """link, then refine; joins two groups that turn out to be one jammer, drops fits that ran away, and widens
     the radius where another window disagrees."""
     km = lambda a, b: float(ground_km(a["lat"], a["lon"], b["lat"], b["lon"]))
-    found = link([[s for s in ss if good(s, bbox)] for ss in windows], days)
+    found = link([[s for s in ss if good(s, bbox)] for ss in windows])
     origin = [[f] for f in found]  # the linked groups behind each source
     while True:
         fine = refine(found, windows, data, cover)
@@ -339,69 +332,25 @@ def locate(windows, data, bbox, cover, days=None):
     return out
 
 
-def day_windows(pts, kept, t0):
-    """One localize.Data per window of the day starting at Unix time t0; None where nobody was jammed.
+def day_sources(pts, kept, bbox, t0, cover):
+    """(sources, per-window estimates) for the day starting at Unix time t0.
 
     Only jamming events count as affected. Points of other kept events are left out: spoofed positions
-    are false, and unknown ones are evidence neither way.
+    are false, and unknown ones are evidence neither way. cover: mlat_cover() of the day.
     """
     other = kept.filter(pc.not_equal(kept.column("label"), "jamming"))
     skip = set(zip(other.column("icao").to_pylist(), other.column("event_no").to_pylist()))
     if skip:
         pts = pts.filter(pa.array([k not in skip for k in zip(pts.column("icao").to_pylist(), pts.column("event_no").to_pylist())]))
-    ts, data = pts.column("ts").to_numpy(), []
-    for a in t0 + WINDOW_H * 3600 * np.arange(24 // WINDOW_H):
-        data.append(prepare(pts.filter((ts >= a) & (ts < a + WINDOW_H * 3600)), kept, a, a + WINDOW_H * 3600))
-    return data
-
-
-def estimates(data, bbox):
-    return [find_sources(d, bbox) if d is not None else [] for d in data]
-
-
-def day_sources(pts, kept, bbox, t0, cover):
-    """(sources, per-window estimates) for the day starting at Unix time t0. cover: mlat_cover() of the day."""
-    data = day_windows(pts, kept, t0)
-    windows = estimates(data, bbox)
-    return locate(windows, data, bbox, [cover] * len(data)), windows
-
-
-def combine(evidence, bbox):
-    """Sources found on several days, each with one position fitted to all of them.
-
-    evidence: {day: (day_windows(), mlat_cover(), estimates())}. A source's `windows` index into the days in order,
-    WINDOW_H hours each. A transmitter that moved shows up as two sources or as a wider radius.
-    """
-    days = [d for d in sorted(evidence) for _ in evidence[d][0]]
-    data, windows = ([x for d in sorted(evidence) for x in evidence[d][k]] for k in (0, 2))
-    cover = [evidence[d][1] for d in days]
-    out = locate(windows, data, bbox, cover, days)
-    return [{**s, "days": sorted({days[w] for w in s["windows"]})} for s in out]
-
-
-def save_evidence(path, data, cover):
-    """Keep what a later fit needs from one day: thinned aircraft points and the MLAT cells. No estimates."""
-    columns = {k: [] for k in ("window", "lat", "lon", "alt_m", "affected", "aircraft", "ts")}
-    for w, d in enumerate(data):
-        if d is not None:
-            lat, lon = d.to_latlon(d.x, d.y)
-            for k, v in zip(columns, (np.full(len(lat), w), lat, lon, d.alt_m, d.affected, d.aircraft, d.ts)):
-                columns[k].extend(map(str, v) if k == "aircraft" else v)
-    small = dict(window=pa.int8(), lat=pa.float32(), lon=pa.float32(), alt_m=pa.float32(), affected=pa.int8(), aircraft=pa.string(), ts=pa.float64())
-    t = pa.table({k: pa.array(v, small[k]) for k, v in columns.items()})
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(t.replace_schema_metadata({"cover": json.dumps(sorted(cover)), "windows": str(len(data))}), path, compression="zstd", compression_level=9)
-
-
-def load_evidence(path):
-    """(day_windows(), mlat_cover()) from a file written by save_evidence."""
-    t = pq.read_table(path)
-    c = {k: t.column(k).to_numpy(zero_copy_only=False) for k in t.column_names}
-    data = []
-    for w in range(int(t.schema.metadata[b"windows"])):
-        m = c["window"] == w
-        data.append(Data(*(c[k][m].astype(float) for k in ("lat", "lon", "alt_m", "affected")), c["aircraft"][m], c["ts"][m]) if m.any() else None)
-    return data, {tuple(x) for x in json.loads(t.schema.metadata[b"cover"])}
+    windows, data = [], []
+    for w in range(24 // WINDOW_H):
+        a = t0 + w * WINDOW_H * 3600
+        ts = pts.column("ts").to_numpy()
+        sub = pts.filter((ts >= a) & (ts < a + WINDOW_H * 3600))
+        d = prepare(sub, kept, a, a + WINDOW_H * 3600)
+        data.append(d)
+        windows.append(find_sources(d, bbox) if d is not None else [])
+    return locate(windows, data, bbox, cover), windows
 
 
 def main():
@@ -413,26 +362,13 @@ def main():
     mlat = mlat_file(a.parquet)
     _, kept, pts = region_day(a.parquet, mlat)
     t0 = dt.datetime.fromisoformat(day).replace(tzinfo=dt.timezone.utc).timestamp()
-    bbox, cover = REGIONS[region], mlat_cover(a.parquet, mlat)
-    data = day_windows(pts, kept, t0)
-    windows = estimates(data, bbox)
-    found = locate(windows, data, bbox, [cover] * len(data))
-    store = Path("data/evidence") / region
-    save_evidence(store / f"{day}.parquet", data, cover)
-    evidence = {day: (data, cover, windows)}
-    for back in range(1, COMBINE_DAYS):
-        earlier = str(dt.date.fromisoformat(day) - dt.timedelta(days=back))
-        if (store / f"{earlier}.parquet").exists():
-            d, c = load_evidence(store / f"{earlier}.parquet")
-            evidence[earlier] = (d, c, estimates(d, bbox))
-    combined = {"days": sorted(evidence), "sources": combine(evidence, bbox)} if len(evidence) > 1 else None
+    found, windows = day_sources(pts, kept, REGIONS[region], t0, mlat_cover(a.parquet, mlat))
     out = Path("data/sources") / region / f"{day}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"region": region, "day": day, "sources": found, "windows": windows, "combined": combined}, indent=1),
+    out.write_text(json.dumps({"region": region, "day": day, "sources": found, "windows": windows}, indent=1),
                    encoding="utf-8", newline="\n")
     # counts only: workflow logs are public, positions go through export's policy
-    print(json.dumps({"region": region, "day": day, "sources": len(found), "window_estimates": [len(w) for w in windows],
-                      "combined_days": len(evidence), "combined_sources": len(combined["sources"]) if combined else None}))
+    print(json.dumps({"region": region, "day": day, "sources": len(found), "window_estimates": [len(w) for w in windows]}))
 
 
 if __name__ == "__main__":
