@@ -8,35 +8,28 @@ Usage: uv run python scripts/injection_eval.py data/parquet/baltic/2026-12-15.pa
 """
 
 import sys
-import tempfile
-from collections import Counter
 from pathlib import Path
 
 import numpy as np
 import pyarrow.parquet as pq
 
-from gnss_hunter.aggregate import corroborate
-from gnss_hunter.detect import detect
-from gnss_hunter.ingest import REGIONS
+from gnss_hunter.ingest import REGIONS, be_gentle
 from gnss_hunter.inject import Jammer, clean, inject
+from trials import aircraft_hit, pooled, run_table
 
+be_gentle()
 day = sys.argv[1]
 trials = int(sys.argv[2]) if len(sys.argv) > 2 else 20
 rng = np.random.default_rng(int(sys.argv[3]) if len(sys.argv) > 3 else 0)
-lat0, lat1, lon0, lon1 = REGIONS["baltic"]
+lat0, lat1, lon0, lon1 = REGIONS[Path(day).parent.name]
 base = clean(pq.read_table(day))
 t_start = base.column("ts").to_numpy().min()
-tmp = Path(tempfile.mkdtemp()) / "trial.parquet"
 
 
 def run(jammers, seed):
     t, jammed = inject(base, jammers, seed=seed)
-    counts = Counter(a for a, j in zip(t.column("icao").to_pylist(), jammed) if j)
-    truth = {a for a, n in counts.items() if n >= 2}
-    pq.write_table(t, tmp)
-    ev = corroborate(detect(tmp))
-    det = {r["icao"] for r in ev.to_pylist() if r["kept"]}
-    return truth, det
+    _, kept, _ = run_table(t)
+    return aircraft_hit(t, jammed, 2), set(kept.column("icao").to_pylist())
 
 
 truth, det = run([], 0)
@@ -51,5 +44,4 @@ for k in range(1, trials + 1):
     rows.append((len(truth), len(det), hit))
     print(f"trial {k}: jammer {j.lat:.2f},{j.lon:.2f} range {j.range_km:.0f} km {(j.t_off - j.t_on) / 3600:.1f} h | "
           f"truth {len(truth)}, detected {len(det)}, both {hit}")
-T, D, H = (sum(r[i] for r in rows) for i in range(3))
-print(f"pooled over {trials} trials: recall {H / T:.3f}, precision {H / D:.3f} (truth {T}, detected {D})")
+print(pooled(rows, trials))

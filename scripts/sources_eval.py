@@ -22,9 +22,7 @@ sources reported within 1 degree of the area are also scored on their own, again
 
 import datetime as dt
 import sys
-import tempfile
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
@@ -33,10 +31,11 @@ import pyarrow.parquet as pq
 from scipy.optimize import linear_sum_assignment
 
 from gnss_hunter import sources
-from gnss_hunter.aggregate import corroborate
-from gnss_hunter.detect import detect, mlat_file, points
+from gnss_hunter.detect import mlat_file
+from gnss_hunter.geo import ground_km
 from gnss_hunter.ingest import REGIONS, be_gentle, default_workers
-from gnss_hunter.inject import Jammer, clean, ground_km, inject
+from gnss_hunter.inject import Jammer, clean, inject
+from trials import run_table
 
 MATCH_KM = 50
 
@@ -83,12 +82,8 @@ def trial(args):
     real = pq.read_table(path)
     base = clean(real)
     t = mask_dropouts(inject(base, jammers, seed=k)[0], path, rng) if jammers else faults(base, rng)
-    with tempfile.TemporaryDirectory() as tmp:
-        f = Path(tmp) / "t.parquet"
-        pq.write_table(t, f)
-        ev = corroborate(detect(f))
-        pts = points(f)
-    found, windows = sources.day_sources(pts, ev.filter(ev.column("kept")), REGIONS[region], t0, sources.mlat_cover(path, mlat_file(path)))
+    _, kept, pts = run_table(t)
+    found, windows = sources.day_sources(pts, kept, REGIONS[region], t0, sources.mlat_cover(path, mlat_file(path)))
     icao, ts = np.array(base.column("icao").to_pylist()), base.column("ts").to_numpy()
     lat, lon = base.column("lat").to_numpy(), base.column("lon").to_numpy()
     truth = []

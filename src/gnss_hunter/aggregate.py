@@ -28,10 +28,6 @@ from gnss_hunter.detect import connect, events_and_points, mlat_file
 FILTER = dict(MIN_NEIGHBORS=2, NEIGHBOR_KM=150.0, NEIGHBOR_S=900, MIN_SPOOF_NEIGHBORS=1)
 RES = 6
 
-HAVERSINE = """create or replace macro km(la1, lo1, la2, lo2) as
-    2 * 6371 * asin(sqrt(pow(sin(radians(la2 - la1) / 2), 2)
-        + cos(radians(la1)) * cos(radians(la2)) * pow(sin(radians(lo2 - lo1) / 2), 2)))"""
-
 CORROBORATE = """
 select * replace (
         -- a lone aircraft's spoofing evidence is more often an MLAT or decoding error (docs/validation.md)
@@ -68,9 +64,15 @@ from visits group by cell, {period} order by all
 def corroborate(events, **overrides):
     """Add `neighbors` and `kept` columns to an events table."""
     with connect() as con:
-        con.execute(HAVERSINE)
         con.register("ev", events)
         return con.sql(CORROBORATE.format(**{**FILTER, **overrides})).to_arrow_table()
+
+
+def region_day(parquet_path, mlat_path=None, **overrides):
+    """(events, kept events, points) of one region-day file: detection plus the artifact filter."""
+    raw, pts = events_and_points(parquet_path, mlat_path, **overrides)
+    events = corroborate(raw)
+    return events, events.filter(events.column("kept")), pts
 
 
 def grid(pts, kept_events, res=RES, day=None):
@@ -107,10 +109,7 @@ def main():
     ap.add_argument("parquet", type=Path)
     a = ap.parse_args()
     region, day = a.parquet.parent.name, a.parquet.stem
-    mlat = mlat_file(a.parquet)
-    raw_events, pts = events_and_points(a.parquet, mlat)
-    events = corroborate(raw_events)
-    kept = events.filter(events.column("kept"))
+    events, kept, pts = region_day(a.parquet, mlat_file(a.parquet))
     daily, hourly = grid(pts, kept, day=day)
     out = Path("data/grid") / region
     out.mkdir(parents=True, exist_ok=True)

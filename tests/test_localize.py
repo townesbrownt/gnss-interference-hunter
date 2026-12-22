@@ -59,7 +59,6 @@ def test_ellipse_and_mahalanobis():
 
 
 def test_bootstrap_copies_keep_their_own_crossings():
-    from gnss_hunter.localize import bootstrap as _b  # noqa: F401
     d = synthetic()
     n = len(crossings(d)[0])
     idx = np.r_[np.arange(len(d.x)), np.arange(len(d.x))]

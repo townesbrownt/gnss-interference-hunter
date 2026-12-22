@@ -1,8 +1,12 @@
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from gnss_hunter.detect import detect, events_and_points, points
+from gnss_hunter.detect import events_and_points
 from gnss_hunter.ingest import SCHEMA
+
+
+def detect(*args, **kw):
+    return events_and_points(*args, **kw)[0]
 
 
 def point(icao, ts, lat, lon, nic=None, source="adsb_icao", gs=450.0, nac_p=None):
@@ -102,7 +106,6 @@ def test_duplicate_timestamps_do_not_multiply_points(tmp_path):
 
 
 def test_dropout_can_be_switched_off(tmp_path):
-    from gnss_hunter.detect import detect
     rows = track("jjjjjj", 60, source_at=lambda i: "mlat" if 30 <= i < 35 else "adsb_icao")
     f = tmp_path / "d.parquet"
     pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f)
@@ -169,10 +172,11 @@ def test_shared_pass_keeps_healthy_and_short_hits(tmp_path):
     for ref in (None, m):
         for kw in ({}, {"MIN_POINTS": 1, "LOW_NIC": 3}):
             ev, pts = events_and_points(f, ref, **kw)
-            for actual, expected, key in ((ev, detect(f, ref, **kw), "event_no"), (pts, points(f, ref, **kw), "ts")):
-                order = [("icao", "ascending"), (key, "ascending")]
-                assert actual.sort_by(order).equals(expected.sort_by(order))
-            assert len(pts) == 180
+            assert len(pts) == 180  # healthy and isolated aircraft stay, the ineligible one does not
+            tagged = {(r["icao"], r["ts"]) for r in pts.to_pylist() if r["event_no"] is not None}
+            assert ("isolated", 30.0) in tagged  # too short for an event under MIN_POINTS=2, still numbered
+            events = {e["icao"] for e in ev.to_pylist()}
+            assert "low" in events and ("isolated" in events) == bool(kw) and ("clean" in events) == bool(ref)
 
 
 def test_call_sign_is_earliest_non_null_in_event(tmp_path):
@@ -181,5 +185,4 @@ def test_call_sign_is_earliest_non_null_in_event(tmp_path):
         row["flight"] = None if i < 9 else ("FIRST" if i == 9 else "LATER")
     f = tmp_path / "day.parquet"
     pq.write_table(pa.Table.from_pylist(rows[::-1], schema=SCHEMA), f)
-    for result in (detect(f), events_and_points(f)[0]):
-        assert result.column("flight").to_pylist() == ["FIRST"]
+    assert detect(f).column("flight").to_pylist() == ["FIRST"]

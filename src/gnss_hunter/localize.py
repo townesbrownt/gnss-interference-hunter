@@ -19,14 +19,12 @@ equirectangular projection around the affected points' centroid.
 import numpy as np
 from scipy.optimize import least_squares
 
-from gnss_hunter.inject import horizon_km
+from gnss_hunter.geo import FT, KM_PER_DEG, horizon_km
 
 JAMMER_H_M = 10.0
 MIN_S_KM = 2.0  # floor on the logistic edge width; a perfectly sharp fit makes residuals and covariance collapse to 0
 MAX_GAP_S = 180  # consecutive points further apart in time than this are not a boundary crossing
 EDGE_GUARD_S = 900  # crossings this close to the cluster's start/end are the jammer switching, not its reach
-FT = 0.3048
-KM_PER_DEG = 111.195
 
 
 class Data:

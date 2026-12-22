@@ -16,8 +16,7 @@ from pathlib import Path
 
 import pyarrow as pa
 
-from gnss_hunter.aggregate import corroborate, grid
-from gnss_hunter.detect import detect, points
+from gnss_hunter.aggregate import grid, region_day
 from gnss_hunter.ingest import REGIONS
 
 MIN_AIRCRAFT = 10  # both sources must see at least this many aircraft in a hex
@@ -28,8 +27,8 @@ ref_sql = f"select * from read_csv('{ref_file}', header=true, columns={{'hex':'v
 
 
 def compare(use_dropout):
-    events = corroborate(detect(day_file, USE_DROPOUT=use_dropout))
-    daily, _ = grid(points(day_file, USE_DROPOUT=use_dropout), events.filter(events.column("kept")), res=4)
+    _, kept, pts = region_day(day_file, USE_DROPOUT=use_dropout)
+    daily, _ = grid(pts, kept, res=4)
     inside = [c for c in daily.column("cell").to_pylist()
               if lat0 <= h3.cell_to_latlng(c)[0] <= lat1 and lon0 <= h3.cell_to_latlng(c)[1] <= lon1]
     con = duckdb.connect()

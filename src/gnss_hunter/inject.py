@@ -14,14 +14,15 @@ jammer's power-limited range. An optional soft edge makes the boundary probabili
 """
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from gnss_hunter.geo import FT, KM_PER_DEG, ground_km, horizon_km
+
 GOOD = dict(nic=8, rc=186, nac_p=9)
-FT = 0.3048
 
 
 @dataclass
@@ -34,19 +35,6 @@ class Jammer:
     t_off: float | None = None
     edge_km: float = 0.0  # 0 = hard edge; else logistic roll-off width
     dropout_prob: float = 0.9  # 90% of affected points in real 2026-12-15 Baltic events were MLAT dropouts
-
-    def as_dict(self):
-        return asdict(self)
-
-
-def horizon_km(h_jammer_m, h_aircraft_m):
-    return 4.12 * (np.sqrt(np.maximum(h_jammer_m, 0)) + np.sqrt(np.maximum(h_aircraft_m, 0)))
-
-
-def ground_km(lat1, lon1, lat2, lon2):
-    p1, p2 = np.radians(lat1), np.radians(lat2)
-    a = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(np.radians(lon2 - lon1) / 2) ** 2
-    return 2 * 6371 * np.arcsin(np.sqrt(a))
 
 
 def jam_probability(j, lat, lon, alt_ft, ts):
@@ -142,13 +130,13 @@ def spoof(t, spoofers, mlat_every=3, mlat_noise_km=0.6, seed=0):
         reach = Jammer(s.lat, s.lon, range_km=s.range_km, t_on=s.t_on, t_off=s.t_off)
         m = adsb & ~hit & (jam_probability(reach, lat, lon, alt, ts) > 0.5)
         b = np.radians(s.bearing_deg)
-        new_lat[m] += s.offset_km * np.cos(b) / 111.195
-        new_lon[m] += s.offset_km * np.sin(b) / (111.195 * np.cos(np.radians(lat[m])))
+        new_lat[m] += s.offset_km * np.cos(b) / KM_PER_DEG
+        new_lon[m] += s.offset_km * np.sin(b) / (KM_PER_DEG * np.cos(np.radians(lat[m])))
         hit |= m
     out = t.set_column(t.schema.get_field_index("lat"), "lat", pa.array(new_lat))
     out = out.set_column(out.schema.get_field_index("lon"), "lon", pa.array(new_lon))
     k = np.nonzero(adsb)[0][::mlat_every]
-    noise = rng.normal(0, mlat_noise_km / 1.1774, (2, len(k))) / 111.195  # 2-D median of the error = mlat_noise_km
+    noise = rng.normal(0, mlat_noise_km / 1.1774, (2, len(k))) / KM_PER_DEG  # 2-D median of the error = mlat_noise_km
     mlat = pa.table({
         "icao": t.column("icao").take(pa.array(k)),
         "ts": pa.array(ts[k] - 1),

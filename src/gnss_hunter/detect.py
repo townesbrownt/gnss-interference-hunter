@@ -1,7 +1,5 @@
 """Find per-aircraft GNSS interference events in a region-day Parquet file and label them.
 
-Usage: uv run python -m gnss_hunter.detect data/parquet/baltic/2026-12-15.parquet
-
 Each airborne point gets up to four flags:
   degraded  integrity collapsed: last nic <= 4 or last nac_p <= 4 (values carried forward up to FFILL_S)
   dropout   an ADS-B aircraft is placed by MLAT instead: transponder heard, own GNSS position missing
@@ -18,16 +16,15 @@ Flagged points of one aircraft less than MERGE_GAP_S apart form one event. Label
   unknown   anything else (mixed signs, a single unconfirmed jump, jumps with low integrity)
 Only aircraft that report nic >= GOOD_NIC at some point that day are eligible, so avionics
 that never report integrity are not counted as affected.
-Thresholds are first guesses from the 2026-12-15 Baltic data (docs/design-log.md); phase 2b measures them.
+Thresholds come from the 2026-12-15 Baltic data (docs/design-log.md); docs/validation.md measures them.
+`gnss_hunter.aggregate` runs this step, checks events against each other and writes them to data/events/.
 """
 
-import argparse
-import json
 from pathlib import Path
 
 import duckdb
-import pyarrow.parquet as pq
 
+from gnss_hunter.geo import KM_MACRO
 from gnss_hunter.ingest import default_workers
 
 PARAMS = dict(
@@ -46,8 +43,8 @@ PARAMS = dict(
     MLAT_WIN=5,
     MLAT_RUN=3,  # sustained: 3 of 5 neighbouring matched points disagree; lone MLAT outliers do not count
     MLAT_SPEED_TOL=0.5,  # an MLAT fix counts only if the MLAT track moves at least 50% of reported gs
-    MLAT_BASE_S=(30, 120),
-    MIN_SPOOF_S=60,  # MLAT-confirmed false positions must span this long (Tel Aviv MLAT glitches lasted 5-7 s)  # ...measured against the MLAT fix 30-120 s earlier (shorter is noise)
+    MLAT_BASE_S=(30, 120),  # ...measured against the MLAT fix 30-120 s earlier (shorter is noise)
+    MIN_SPOOF_S=60,  # MLAT-confirmed false positions must span this long (Tel Aviv MLAT glitches lasted 5-7 s)
     USE_DROPOUT=True,  # False counts only integrity collapse (for comparison with gpsjam.org)
 )
 
@@ -66,10 +63,7 @@ air as (select * from pts where on_ground is not true),
 adsb as (
     select icao, ts,
         ts - lag(ts) over w as dt,
-        2 * 6371 * asin(sqrt(
-            pow(sin(radians(lat - lag(lat) over w) / 2), 2)
-            + cos(radians(lat)) * cos(radians(lag(lat) over w))
-              * pow(sin(radians(lon - lag(lon) over w) / 2), 2))) as km,
+        km(lag(lat) over w, lag(lon) over w, lat, lon) as km,
         greatest(gs, lag(gs) over w) as gs_max
     from air where source like 'adsb%' and coalesce(flags & 1, 0) = 0
     window w as (partition by icao order by ts)
@@ -80,19 +74,14 @@ adsb as (
 -- aircraft flying, and that must still count. Unknown gs keeps the fix.
 mlat_raw as (select icao, ts, lat, lon from ({MLAT_SRC}) where coalesce(flags & 1, 0) = 0),
 mlat as (
-    select icao, ts, lat, lon, 2 * 6371 * asin(sqrt(
-            pow(sin(radians(lat - lat0) / 2), 2)
-            + cos(radians(lat)) * cos(radians(lat0)) * pow(sin(radians(lon - lon0) / 2), 2)))
-        / ((ts - ts0) / 3600.0) / 1.852 as mlat_kt
+    select icao, ts, lat, lon, km(lat0, lon0, lat, lon) / ((ts - ts0) / 3600.0) / 1.852 as mlat_kt
     from (select *, first_value(lat) over w0 as lat0, first_value(lon) over w0 as lon0, first_value(ts) over w0 as ts0
           from mlat_raw
           window w0 as (partition by icao order by ts range between {MLAT_BASE_S[1]} preceding and {MLAT_BASE_S[0]} preceding))
     where ts0 is not null
 ),
 matched as (
-    select icao, ts, 2 * 6371 * asin(sqrt(
-            pow(sin(radians(m_lat - lat) / 2), 2)
-            + cos(radians(lat)) * cos(radians(m_lat)) * pow(sin(radians(m_lon - lon) / 2), 2))) as mlat_km
+    select icao, ts, km(lat, lon, m_lat, m_lon) as mlat_km
     from (
         select a.icao, a.ts, a.lat, a.lon, m.lat as m_lat, m.lon as m_lon, a.ts - m.ts as age, a.gs, m.mlat_kt
         from (select * from air where source like 'adsb%' and coalesce(flags & 1, 0) = 0) a
@@ -157,26 +146,14 @@ order by start_ts
 """
 
 
-SQL = CTES + EVENTS
-
 NO_MLAT = "select null::varchar as icao, null::double as ts, null::double as lat, null::double as lon, null::smallint as flags limit 0"
 
 
-def _parameters(parquet_path, mlat_path, overrides):
-    params = {**PARAMS, **overrides, "MLAT_SRC": "select * from read_parquet($mlat)" if mlat_path else NO_MLAT}
-    args = {"path": str(parquet_path)} | ({"mlat": str(mlat_path)} if mlat_path else {})
-    return params, args
-
-
 def connect():
-    """A private DuckDB connection with the local worker and memory limits."""
-    return duckdb.connect(config={"threads": default_workers(), "memory_limit": "2GB"})
-
-
-def _run(sql, parquet_path, mlat_path, overrides):
-    params, args = _parameters(parquet_path, mlat_path, overrides)
-    with connect() as con:
-        return con.sql(sql.format(**params), params=args).to_arrow_table()
+    """A private DuckDB connection with the local worker and memory limits, and the km() macro."""
+    con = duckdb.connect(config={"threads": default_workers(), "memory_limit": "2GB"})
+    con.execute(KM_MACRO)
+    return con
 
 
 def mlat_file(parquet_path):
@@ -186,29 +163,14 @@ def mlat_file(parquet_path):
     return m if m.exists() else None
 
 
-def detect(parquet_path, mlat_path=None, **overrides):
-    """Return the events table (pyarrow) for one region-day Parquet file."""
-    return _run(SQL, parquet_path, mlat_path, overrides)
-
-
-POINTS_SQL = CTES + """
-select a.icao, a.ts, a.lat, a.lon, a.alt_baro, n.event_no
-from air a left join numbered n using (icao, ts)
-"""
-
-
-def points(parquet_path, mlat_path=None, **overrides):
-    """Every airborne point of eligible aircraft, with the event_no it belongs to (null if unflagged)."""
-    return _run(POINTS_SQL, parquet_path, mlat_path, overrides)
-
-
 def events_and_points(parquet_path, mlat_path=None, **overrides):
-    """Compute both outputs on one snapshot, keeping healthy aircraft in the denominator.
+    """Return (events, points) for one region-day Parquet file, as Arrow tables.
 
-    Materialize only the columns needed downstream. No persistent cache or shared connection.
-    Even hits too short for an event keep their number, just as in points().
+    points holds every airborne point of eligible aircraft with the event_no it belongs to (null if
+    unflagged), so healthy aircraft stay in the denominator. Hits too short for an event keep their number.
     """
-    params, args = _parameters(parquet_path, mlat_path, overrides)
+    params = {**PARAMS, **overrides, "MLAT_SRC": "select * from read_parquet($mlat)" if mlat_path else NO_MLAT}
+    args = {"path": str(parquet_path)} | ({"mlat": str(mlat_path)} if mlat_path else {})
     stage = "create temp table tagged as " + CTES + """
         select a.icao, a.ts, a.lat, a.lon, a.alt_baro, n.event_no, n.flight,
                n.degraded, n.dropout, n.jump, n.nic_ff, n.mismatch, n.mlat_km
@@ -220,20 +182,3 @@ def events_and_points(parquet_path, mlat_path=None, **overrides):
                          + EVENTS.format(**params)).to_arrow_table()
         pts = con.sql("select icao, ts, lat, lon, alt_baro, event_no from tagged").to_arrow_table()
         return events, pts
-
-
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("parquet", type=Path)
-    a = ap.parse_args()
-    events = detect(a.parquet, mlat_file(a.parquet))
-    out = Path("data/events") / a.parquet.parent.name / a.parquet.name
-    out.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(events, out)
-    labels = events.column("label").to_pylist()
-    print(json.dumps({"events": len(labels), "aircraft": len(set(events.column("icao").to_pylist())),
-                      **{k: labels.count(k) for k in ("jamming", "spoofing", "unknown")}, "out": out.as_posix()}))
-
-
-if __name__ == "__main__":
-    main()

@@ -10,26 +10,25 @@ Usage: uv run python scripts/localization_eval.py data/parquet/baltic/2026-12-15
 """
 
 import sys
-import tempfile
 from pathlib import Path
 
 import numpy as np
 import pyarrow.parquet as pq
 
-from gnss_hunter.aggregate import corroborate
-from gnss_hunter.detect import detect, points
-from gnss_hunter.ingest import REGIONS
+from gnss_hunter.geo import KM_PER_DEG
+from gnss_hunter.ingest import REGIONS, be_gentle
 from gnss_hunter.inject import Jammer, clean, inject
 from gnss_hunter.localize import bootstrap, fit_horizon, fit_nls, mahalanobis2, prepare
+from trials import run_table
 
+be_gentle()
 day = sys.argv[1]
 trials = int(sys.argv[2]) if len(sys.argv) > 2 else 30
 rng = np.random.default_rng(int(sys.argv[3]) if len(sys.argv) > 3 else 0)
 n_boot = int(sys.argv[4]) if len(sys.argv) > 4 else 30
-lat0, lat1, lon0, lon1 = REGIONS["baltic"]
+lat0, lat1, lon0, lon1 = REGIONS[Path(day).parent.name]
 base = clean(pq.read_table(day))
 t_start = base.column("ts").to_numpy().min()
-tmp = Path(tempfile.mkdtemp()) / "trial.parquet"
 CHI2 = {0.5: -2 * np.log(0.5), 0.95: -2 * np.log(0.05)}
 results = {"nls": [], "horizon": []}
 
@@ -39,28 +38,25 @@ for k in range(1, trials + 1):
                height_m=rng.uniform(5, 30), range_km=rng.uniform(100, 300), t_on=on, t_off=on + rng.uniform(2, 6) * 3600,
                edge_km=rng.uniform(0, 20))
     t, _ = inject(base, [j], seed=k)
-    pq.write_table(t, tmp)
-    ev = corroborate(detect(tmp))
-    kept = ev.filter(ev.column("kept"))
+    _, kept, pts = run_table(t)
     line = f"trial {k}: jammer {j.lat:.2f},{j.lon:.2f} range {j.range_km:.0f} km, {kept.num_rows} kept events"
     if kept.num_rows == 0:
         print(line + " -> nothing to fit")
         continue
-    d = prepare(points(tmp), kept, min(kept.column("start_ts").to_pylist()), max(kept.column("end_ts").to_pylist()))
+    d = prepare(pts, kept, min(kept.column("start_ts").to_pylist()), max(kept.column("end_ts").to_pylist()))
     for name, fit in (("nls", fit_nls), ("horizon", fit_horizon)):
         est = fit(d)
         if est is None:
             line += f" | {name}: no fit"
             continue
         # true position in the same local km frame
-        tx = (j.lon - d.lon0) * 111.195 * d.coslat
-        ty = (j.lat - d.lat0) * 111.195
+        tx = (j.lon - d.lon0) * KM_PER_DEG * d.coslat
+        ty = (j.lat - d.lat0) * KM_PER_DEG
         dx, dy = tx - est["x"], ty - est["y"]
         boot = bootstrap(fit, d, est, n=n_boot, seed=k)
         results[name].append((dx, dy, est["cov"], boot, est["rp_km"], j.range_km))
         line += f" | {name}: err {np.hypot(dx, dy):.0f} km, Rp {est['rp_km']:.0f}"
     print(line)
-
 
 
 def coverage(rows, sys2):

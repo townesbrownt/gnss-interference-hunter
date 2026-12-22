@@ -1,6 +1,6 @@
 import numpy as np
 
-from gnss_hunter.inject import ground_km
+from gnss_hunter.geo import ground_km
 from gnss_hunter.localize import Data
 from gnss_hunter.sources import cells, find_sources, link, locate, refine
 

@@ -3,8 +3,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from gnss_hunter.detect import detect
-from gnss_hunter.inject import Jammer, clean, horizon_km, inject, jam_probability
+from gnss_hunter.aggregate import region_day
+from gnss_hunter.geo import horizon_km
+from gnss_hunter.inject import Jammer, Spoofer, clean, inject, jam_probability, spoof
 from gnss_hunter.ingest import SCHEMA
 
 
@@ -47,7 +48,7 @@ def test_injected_jammer_is_detected_inside_its_reach_only(tmp_path):
     assert jammed.any() and (d[jammed] < 61).all()
     f = tmp_path / "t.parquet"
     pq.write_table(t, f)
-    ev = detect(f).to_pylist()
+    ev = region_day(f)[0].to_pylist()
     assert {e["icao"] for e in ev} == {f"x{k}" for k in range(4)} and {e["label"] for e in ev} == {"jamming"}
 
 
@@ -59,9 +60,6 @@ def test_jammer_off_outside_its_time_window():
 
 
 def test_spoofer_shifts_positions_in_reach_and_mlat_keeps_truth(tmp_path):
-    from gnss_hunter.aggregate import corroborate
-    from gnss_hunter.inject import Spoofer, spoof
-
     rows = sum((flight(f"s{k}", lat=54.8 + 0.1 * k) for k in range(4)), [])
     t, hit, mlat = spoof(table(rows), [Spoofer(lat=55.0, lon=17.0, range_km=80, offset_km=60, bearing_deg=0)])
     lat0 = np.array([r["lat"] for r in rows])
@@ -70,5 +68,5 @@ def test_spoofer_shifts_positions_in_reach_and_mlat_keeps_truth(tmp_path):
     f, m = tmp_path / "t.parquet", tmp_path / "m.parquet"
     pq.write_table(t, f)
     pq.write_table(mlat, m)
-    ev = corroborate(detect(f, m)).to_pylist()
+    ev = region_day(f, m)[0].to_pylist()
     assert {e["icao"] for e in ev if e["label"] == "spoofing"} == {f"s{k}" for k in range(4)}
