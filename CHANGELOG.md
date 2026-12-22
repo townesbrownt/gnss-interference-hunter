@@ -2,6 +2,14 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-22 · False positions
+
+- Detection now finds spoofing where four or more aircraft at different heights claim one spot at the same moment. It needs no MLAT, so it works in the Middle East. It labels 355 real events in the eight region-days kept locally, where the detector had found none.
+- The atlas has a "False positions" list and lettered markers next to the likely jammers. Published days carry a `spots` list. Seven of the eight local region-days were exported again. Older days say "Not checked".
+- A Play button steps through a region's days.
+- Fixed switching between outline and streets while a day or the map was loading, retrying a failed day, and inspecting a cell on streets from the keyboard.
+- `be_gentle` never lowered the priority on 64-bit Windows. It does now, and a test checks it.
+
 ## 2026-12-22 · One atlas
 
 - The street map is now a background inside the atlas. Region, day, event type, comparison, sensitivity, minimum aircraft and likely jammers work the same over both. Old street map links redirect.

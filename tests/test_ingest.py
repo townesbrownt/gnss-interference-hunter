@@ -3,6 +3,8 @@ import io
 import json
 import os
 import random
+import subprocess
+import sys
 import tarfile
 
 import duckdb
@@ -127,3 +129,11 @@ def test_prune_keeps_the_newest_days_only(tmp_path):
     left = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*.*"))
     assert left == ["grid/baltic/2026-12-15-hourly-res6.parquet", "parquet/baltic-mlatonly/2026-12-15.parquet",
                     "parquet/baltic/2026-12-14.parquet", "parquet/baltic/2026-12-15.parquet", "reference/gpsjam.csv"]
+
+
+def test_be_gentle_lowers_the_priority():
+    show = ("import ctypes; k = ctypes.windll.kernel32; k.GetCurrentProcess.restype = ctypes.c_void_p; "
+            "k.GetPriorityClass.argtypes = (ctypes.c_void_p,); print(k.GetPriorityClass(k.GetCurrentProcess()) == 0x4000)"
+            if sys.platform == "win32" else "import os; print(os.nice(0) >= 10)")
+    code = "from gnss_hunter.ingest import be_gentle; be_gentle(); " + show
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip() == "True"

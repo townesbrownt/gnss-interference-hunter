@@ -281,3 +281,25 @@ In local headless Chrome the fallback exceeded the 60 Hz frame budget in 24 of 5
 - **Results unchanged by the Python cleanup.** Events, daily grids and hourly grids for all eight local region-days (four regions, December 10 and 15) were compared table by table before and after, as were the Baltic source fits for both days. No row, position or radius differed. Short runs of `injection_eval.py`, `spoofing_eval.py`, `localization_eval.py` and `sources_eval.py` with fixed seeds printed identical text.
 - **Browser checks.** `scripts/check_site.mjs` loaded all 35 published region-days and compared each headline with the index. It also covers jammer selection, comparison, sensitivity, reset, keyboard day changes, fast day changes, pinch zoom, the redirect from the old street page and the offline fallback.
 - **Panning.** `bench_pan.mjs` gave a 6.1 ms median interval for dragging and for wheel zoom at 1280 and 390 pixels, with none of the 240 measured intervals above 25 ms, in headless desktop Chrome. A physical phone has not been tested.
+
+## Spoofing as a crowd on one spot · December 22
+
+Commands: `uv run python scripts/shared_spots.py data/parquet/east_med/2026-12-15.parquet --near 31.7226,35.9932`, and the same script on the other local days.
+
+How often airborne aircraft shared one cell of about 1 km within the same 10 seconds:
+
+| Region | Day | 2 aircraft | 3 aircraft | 4 or more | Spoofing events | Aircraft |
+| --- | --- | --- | --- | --- | --- | --- |
+| Baltic | Dec 10 | 71 | 4 | 0 | 0 | 0 |
+| Baltic | Dec 15 | 21 | 0 | 0 | 0 | 0 |
+| Black Sea | Dec 10 | 359 | 2 | 0 | 0 | 0 |
+| Black Sea | Dec 15 | 410 | 1 | 0 | 0 | 0 |
+| Eastern Mediterranean | Dec 10 | 226 | 20 | 0 | 0 | 0 |
+| Eastern Mediterranean | Dec 15 | 267 | 3 | 129 | 45 | 45 |
+| Middle East | Dec 10 | 1,266 | 210 | 862 | 239 | 208 |
+| Middle East | Dec 15 | 1,377 | 35 | 94 | 71 | 69 |
+
+- **Eastern Mediterranean, December 15.** The crowds sit 0.8 km from the reference point of Queen Alia airport, Amman, at 07:58-08:03 and 11:41-11:57 UTC. They reach 16 aircraft at once, at 450 to 41,000 ft, with a median reported ground speed of 1 kt. OPSGROUP's 2024 working group report, built on pilot reports, says the usual false position in this area moved from Beirut to this airport in August 2024 (https://ops.group/dashboard/wp-content/uploads/2024/09/GPS-Spoofing-Technical-Guide-WG2024-OG2.pdf). That is independent support for the place, not for this day.
+- **Middle East.** Several false spots around the Gulf, up to 22 aircraft at once. No public report for these two days was found.
+- **Results that changed.** Aircraft counts per cell are identical to the published files for the seven days exported again. Affected, jamming or spoofing counts changed in 131, 247 and 36 cells on the three days with crowds and in none on the other four. Baltic December 15 was not exported again, because the local copy uses the older, smaller box.
+- **Not shown.** Precision against a ground truth, which does not exist here. The thresholds were chosen on these same eight region-days, so new days are the real test. The rule says nothing about where the spoofer is.

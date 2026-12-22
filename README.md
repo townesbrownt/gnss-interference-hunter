@@ -18,7 +18,7 @@ A daily atlas of where aircraft report degraded satellite navigation. The pipeli
 
 | Goal | Where to start |
 | --- | --- |
-| Explore the map | Choose a region and a day on the strip, compare it with the previous available day, or select a likely jammer. Every control works over the outline and over streets. |
+| Explore the map | Choose a region and a day on the strip, compare it with the previous available day, play through the days, or select a likely jammer or a false position. Every control works over the outline and over streets. |
 | Run offline | [Quick start](#quick-start) uses the bundled atlas and published grids. No archive download is required. |
 | Understand the implementation | [Pipeline](#pipeline) · [Python package](src/gnss_hunter/) · [Atlas](site/atlas.mjs) · [Public data format](docs/schema.md) |
 | Check the evidence | [Results](#evidence) · [Validation and limitations](docs/validation.md) · [Verification guide](CONTRIBUTING.md) |
@@ -64,11 +64,12 @@ The evaluation below uses December 15, 2026 observations unless otherwise noted.
 | Synthetic spoofers with MLAT (10 trials) | recall 0.949, precision 0.994; 0 false spoofing labels without a spoofer |
 | Several jammers at once, as on the map (160 synthetic days, position fit not tuned on them) | median error 4.7 and 6.2 km across the Baltic, 9.1 and 9.6 km near St Petersburg, where aircraft are tracked from one side only; 1 of 84 reported sources false; 27 of 32 findable jammers found across the Baltic, about half in the St Petersburg runs |
 | Jammer position from aircraft (40 synthetic trials) | median error 2.7 km, 90th percentile 6.6 km; 95% ellipse held the truth in 19 of 20 held-out trials |
-| Real events kept on the day | 3,115 jamming, 149 unknown, 0 spoofing across the four regions |
+| Real events kept on the day | 3,035 jamming, 126 unknown, 116 spoofing (45 in the Eastern Mediterranean, 71 in the Middle East, none in the Baltic or Black Sea) |
+| Real spoofing seen as crowds on one spot | 45 aircraft, from under 1,000 to 41,000 ft, claimed a spot 0.8 km from the reference point of Amman's Queen Alia airport. [OPSGROUP's pilot reports](https://ops.group/dashboard/wp-content/uploads/2024/09/GPS-Spoofing-Technical-Guide-WG2024-OG2.pdf) name the same airport as the usual false position since August 2024 |
 
 The Baltic figures for 2026-12-15 use the smaller box in place before 2026-12-18 (see [validation](docs/validation.md)).
 
-What these do not show: synthetic tests reuse the signs the detector looks for, so they test the pipeline, not whether real jamming looks like the model; the gpsjam comparison covers one day; there is almost no MLAT over the Black Sea and Middle East, so spoofing there is seen only as position jumps. The highest-interference hexagons in the Baltic sit along the Kaliningrad border, the area public reporting names as the region's most persistent interference zone ([Defense News, 2025-07-02](https://www.defensenews.com/global/europe/2025/07/02/researchers-home-in-on-origins-of-russias-baltic-gps-jamming/)).
+What these do not show: synthetic tests reuse the signs the detector looks for, so they test the pipeline, not whether real jamming looks like the model; the gpsjam comparison covers one day; there is almost no MLAT over the Black Sea and Middle East, so spoofing there is seen only as position jumps or as several aircraft claiming one spot at once. The highest-interference hexagons in the Baltic sit along the Kaliningrad border, the area public reporting names as the region's most persistent interference zone ([Defense News, 2025-07-02](https://www.defensenews.com/global/europe/2025/07/02/researchers-home-in-on-origins-of-russias-baltic-gps-jamming/)).
 
 <details>
 <summary>Software performance and reproduction commands</summary>

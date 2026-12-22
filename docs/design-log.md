@@ -256,3 +256,12 @@ Keep the current capabilities and limitations at the top of the README and link 
 - Why: the old `detect` command wrote uncorroborated events over the corroborated file of the same name. The evaluation scripts each had their own copy of the pipeline and left temporary files behind.
 - Distances and radio horizon moved to `geo.py`. The real source fit used to import them from the module that makes synthetic jammers.
 - GitHub now runs the tests on code changes. Before, a broken change could reach the daily job untested.
+
+## 2026-12-22 · Spoofing seen as a crowd on one spot
+- Decision: a point is "shared" if at least 4 aircraft report the same 0.01 by 0.02 degree cell in the same 10 seconds and their pressure altitudes span more than 3,000 ft. An event with 3 or more shared points is spoofing, whatever the reported integrity, and needs no other corroboration.
+- Why: the earlier rules needed MLAT, or a jump out and back within five minutes. Outside the Baltic there is almost no MLAT and real spoofing lasts longer, so it was missed. Most of these positions counted as healthy traffic. A receiver fed a false signal still reports good integrity, but pressure altitude does not come from GPS, so aircraft at 5,000 and 39,000 ft that claim one spot expose the signal.
+- Why 4 and 3,000 ft: two aircraft share a cell many times a day and three do now and then, at normal flight level spacing. Four did not in any region-day without such crowds. One group of four at 3,700 to 3,900 ft and 269 kt looked like a formation, so a height spread is required.
+- Tradeoffs: a crowd on a cell border can be split and missed. Fewer than four spoofed aircraft are missed. The label covers the whole event, so cells an aircraft crossed just before capture also count as spoofed (84 to 90% of the points in these events are shared).
+- On the map: marks show where aircraft claimed to be. The page says that the aircraft, and possibly the transmitter, were elsewhere. No spoofer position is estimated.
+- Publishing: a spot is a resolution 6 daily cell with a count of at least four aircraft, inside the existing policy for daily cells. Times stay local, as hourly grids do.
+- Views draw "marks" without knowing what they mean, so the jammer and false position layers share one implementation in each view.

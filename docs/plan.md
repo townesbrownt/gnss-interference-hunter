@@ -18,11 +18,13 @@ Each phase is small enough to finish in one session and ends with a check-in wit
 
 ## Done after M5
 - 2026-12-20 · Local atlas, matched-day comparison, sparse-coverage sensitivity check, bounded street map cache, shared event extraction and hourly visit aggregation. See [validation](validation.md). Publication remains a separate step.
+- One atlas with two backgrounds, one path through detection, spoofing found from crowds on one spot, playback: 2026-12-22 (`docs/validation.md`).
 - Source-location layer, Baltic only: 2026-12-18 (`docs/validation.md`).
 
 ## Open after M5
 - Source locations outside the Baltic (needs a model for aircraft that vanish where there is no MLAT).
-- Spoofing cases not yet tested: many aircraft sent to one shared false location, slow drag-off.
+- Spoofing by slow drag-off: not yet measured.
+- Combining several days for the source fit: in progress, not published.
 - Thin out old map days in git within about 2 years (about 320 MB a year at four regions).
 
 ## Publishing policy

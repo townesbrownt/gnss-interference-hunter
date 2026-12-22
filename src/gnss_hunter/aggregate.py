@@ -24,6 +24,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from gnss_hunter.detect import PARAMS, connect, events_and_points, mlat_file
+from gnss_hunter.ingest import be_gentle
 
 FILTER = dict(MIN_NEIGHBORS=2, NEIGHBOR_KM=150.0, NEIGHBOR_S=900, MIN_SPOOF_NEIGHBORS=1)
 RES = 6
@@ -110,6 +111,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("parquet", type=Path)
     a = ap.parse_args()
+    be_gentle()
     region, day = a.parquet.parent.name, a.parquet.stem
     events, kept, pts = region_day(a.parquet, mlat_file(a.parquet))
     daily, hourly = grid(pts, kept, day=day)

@@ -80,16 +80,20 @@ def be_gentle():
         import ctypes
         BELOW_NORMAL_PRIORITY_CLASS = 0x4000
         k32 = ctypes.windll.kernel32
-        k32.SetPriorityClass(k32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS)
+        # Without these types ctypes cuts the 64-bit handle to 32 bits, and the call fails without a word.
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        k32.SetPriorityClass.argtypes = ctypes.c_void_p, ctypes.c_uint32
+        if not k32.SetPriorityClass(k32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS):
+            print("warning: could not lower this process's priority", file=sys.stderr)
 
 
 def prune(data, keep_days, keep=()):
-    """Delete local day files (data/{parquet,events,grid}/<region>/<day>...) older than the newest keep_days days.
+    """Delete local day files (data/{parquet,events,grid,evidence}/<region>/<day>...) older than the newest keep_days days.
 
     They are all rebuilt from the public release, so only recent days are worth keeping on disk.
     Days in keep (the one just ingested) are never deleted.
     """
-    files = [f for sub in ("parquet", "events", "grid") for f in Path(data, sub).glob("*/*.parquet")]
+    files = [f for sub in ("parquet", "events", "grid", "evidence") for f in Path(data, sub).glob("*/*.parquet")]
     days = sorted({f.name[:10] for f in files}, reverse=True)
     old = set(days[keep_days:]) - set(keep)
     for f in files:
