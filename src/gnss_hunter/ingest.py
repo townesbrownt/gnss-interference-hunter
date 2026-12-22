@@ -88,12 +88,12 @@ def be_gentle():
 
 
 def prune(data, keep_days, keep=()):
-    """Delete local day files (data/{parquet,events,grid,evidence}/<region>/<day>...) older than the newest keep_days days.
+    """Delete local day files (data/{parquet,events,grid}/<region>/<day>...) older than the newest keep_days days.
 
     They are all rebuilt from the public release, so only recent days are worth keeping on disk.
     Days in keep (the one just ingested) are never deleted.
     """
-    files = [f for sub in ("parquet", "events", "grid", "evidence") for f in Path(data, sub).glob("*/*.parquet")]
+    files = [f for sub in ("parquet", "events", "grid") for f in Path(data, sub).glob("*/*.parquet")]
     days = sorted({f.name[:10] for f in files}, reverse=True)
     old = set(days[keep_days:]) - set(keep)
     for f in files:
