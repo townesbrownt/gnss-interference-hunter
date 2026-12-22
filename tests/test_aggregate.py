@@ -3,9 +3,9 @@ import pyarrow as pa
 from gnss_hunter.aggregate import corroborate, grid
 
 
-def event(icao, start, lat, lon, n=0, label="jamming"):
+def event(icao, start, lat, lon, n=0, label="jamming", shared=0):
     return dict(icao=icao, event_no=n, start_ts=float(start), end_ts=float(start + 600),
-                start_lat=lat, start_lon=lon, end_lat=lat, end_lon=lon + 0.5, label=label)
+                start_lat=lat, start_lon=lon, end_lat=lat, end_lon=lon + 0.5, label=label, n_shared=shared)
 
 
 def test_isolated_event_is_dropped_and_clustered_events_kept():
@@ -37,9 +37,12 @@ def test_lone_spoofing_label_becomes_unknown():
     ev = pa.Table.from_pylist([
         event("a", 0, 55.0, 20.0, label="spoofing"), event("b", 300, 55.5, 20.5),
         event("c", 900, 54.8, 21.0), event("d", 0, 55.2, 20.2, label="spoofing"),
+        event("s", 0, 30.0, 30.0, label="spoofing", shared=9),  # a crowd on one spot is its own corroboration
         event("e", 0, 58.0, 26.0, label="spoofing"), event("f", 0, 58.1, 26.1), event("g", 0, 58.2, 26.2),
     ])
-    labels = {r["icao"]: r["label"] for r in corroborate(ev).to_pylist()}
+    out = {r["icao"]: r for r in corroborate(ev).to_pylist()}
+    labels = {k: r["label"] for k, r in out.items()}
+    assert labels["s"] == "spoofing" and out["s"]["kept"]
     assert labels["a"] == labels["d"] == "spoofing" and labels["e"] == "unknown"
 
 

@@ -1,9 +1,10 @@
 """Measure spoofing detection on synthetic spoofers in real traffic, and count spoofing labels on the real day.
 
-Synthetic: clean the real day (inject.clean), shift the positions of aircraft near a random spoofer by a
-random offset with integrity unchanged (inject.spoof), and give the detector synthetic MLAT fixes at the
-true positions. Per aircraft: truth = >= 3 spoofed points; detected = a spoofing-labelled event after
-corroborate(). Trial 0 has no spoofer (false-alarm baseline with synthetic MLAT noise).
+Synthetic: clean the real day (inject.clean), falsify the positions of aircraft near a random spoofer with
+integrity unchanged (inject.spoof), and run the detector with and without synthetic MLAT fixes at the true
+positions. Three kinds: a fixed offset (step), an offset that grows over 10-60 minutes (slow drift), and every
+aircraft sent to one spot (one shared target). Per aircraft: truth = >= 3 spoofed points; detected = a spoofing-labelled event after
+corroborate(). The first runs have no spoofer (false-alarm baseline with synthetic MLAT noise).
 Real: run detect + corroborate with the real mlatonly file and print every spoofing candidate.
 
 Usage: uv run python scripts/spoofing_eval.py data/parquet/baltic/2026-12-15.parquet [trials] [seed]
@@ -11,6 +12,7 @@ Usage: uv run python scripts/spoofing_eval.py data/parquet/baltic/2026-12-15.par
 
 import sys
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -31,25 +33,41 @@ base = clean(pq.read_table(day))
 t_start = base.column("ts").to_numpy().min()
 
 
-def run(spoofers, seed):
+def run(spoofers, seed, with_mlat=True):
     t, hit, mlat = spoof(base, spoofers, seed=seed)
-    ev = run_table(t, mlat)[0].to_pylist()
+    ev = run_table(t, mlat if with_mlat else None)[0].to_pylist()
     det = {e["icao"] for e in ev if e["label"] == "spoofing"}
     return aircraft_hit(t, hit, 3), det, Counter(e["label"] for e in ev)
 
 
-truth, det, labels = run([], 0)
-print(f"no spoofer: {len(det)} aircraft labelled spoofing; labels {dict(labels)}")
-rows = []
-for k in range(1, trials + 1):
+def step():
     on = t_start + rng.uniform(0, 18) * 3600
-    s = Spoofer(lat=rng.uniform(lat0 + 1, lat1 - 1), lon=rng.uniform(lon0 + 2, lon1 - 2), range_km=rng.uniform(100, 250),
-                t_on=on, t_off=on + rng.uniform(1, 4) * 3600, offset_km=rng.uniform(20, 150), bearing_deg=rng.uniform(0, 360))
-    truth, det, labels = run([s], k)
-    rows.append((len(truth), len(det), len(truth & det)))
-    print(f"trial {k}: spoofer {s.lat:.2f},{s.lon:.2f} range {s.range_km:.0f} km offset {s.offset_km:.0f} km | "
-          f"truth {len(truth)}, detected {len(det)}, both {len(truth & det)}")
-print(pooled(rows, trials))
+    return Spoofer(lat=rng.uniform(lat0 + 1, lat1 - 1), lon=rng.uniform(lon0 + 2, lon1 - 2), range_km=rng.uniform(100, 250),
+                   t_on=on, t_off=on + rng.uniform(1, 4) * 3600, offset_km=rng.uniform(20, 150), bearing_deg=rng.uniform(0, 360))
+
+
+def drift():
+    return replace(step(), drift_s=rng.uniform(600, 3600))
+
+
+def target():
+    s = step()
+    return replace(s, target=(rng.uniform(lat0 + 1, lat1 - 1), rng.uniform(lon0 + 2, lon1 - 2)))
+
+
+for with_mlat in (True, False):
+    truth, det, labels = run([], 0, with_mlat)
+    print(f"no spoofer, {'with' if with_mlat else 'without'} MLAT: {len(det)} aircraft labelled spoofing; labels {dict(labels)}")
+for name, make in (("step", step), ("slow drift", drift), ("one shared target", target)):
+    rows = {True: [], False: []}
+    for k in range(1, trials + 1):
+        s = make()
+        for with_mlat in rows:
+            truth, det, labels = run([s], k, with_mlat)
+            rows[with_mlat].append((len(truth), len(det), len(truth & det)))
+        print(f"{name} {k}: range {s.range_km:.0f} km | truth {len(truth)}, detected with MLAT {rows[True][-1][1]}, without {rows[False][-1][1]}", flush=True)
+    for with_mlat, r in rows.items():
+        print(f"{name}, {'with' if with_mlat else 'without'} MLAT, {pooled(r, trials)}")
 
 mlat = mlat_file(day)
 if mlat:

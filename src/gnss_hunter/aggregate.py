@@ -6,7 +6,7 @@ Artifact filter: real jamming hits every aircraft in range, so an event is kept 
 least MIN_NEIGHBORS other aircraft have an event within NEIGHBOR_KM and NEIGHBOR_S of it.
 An isolated event from one aircraft is more likely a coverage gap or an avionics glitch.
 Likewise a spoofing label stands only if another aircraft nearby also has a spoofing event;
-otherwise it becomes unknown.
+otherwise it becomes unknown. Aircraft reporting one shared spot already corroborate each other.
 
 Grid: for each H3 cell (resolution 6, about 36 km², per the publishing policy) and each day
 and hour, the number of eligible airborne aircraft seen and how many were in a kept event there.
@@ -23,7 +23,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from gnss_hunter.detect import connect, events_and_points, mlat_file
+from gnss_hunter.detect import PARAMS, connect, events_and_points, mlat_file
 
 FILTER = dict(MIN_NEIGHBORS=2, NEIGHBOR_KM=150.0, NEIGHBOR_S=900, MIN_SPOOF_NEIGHBORS=1)
 RES = 6
@@ -31,8 +31,8 @@ RES = 6
 CORROBORATE = """
 select * replace (
         -- a lone aircraft's spoofing evidence is more often an MLAT or decoding error (docs/validation.md)
-        case when label = 'spoofing' and spoof_neighbors < {MIN_SPOOF_NEIGHBORS} then 'unknown' else label end as label),
-    neighbors >= {MIN_NEIGHBORS} as kept
+        case when label = 'spoofing' and n_shared < {SHARED_RUN} and spoof_neighbors < {MIN_SPOOF_NEIGHBORS} then 'unknown' else label end as label),
+    neighbors >= {MIN_NEIGHBORS} or n_shared >= {SHARED_RUN} as kept
 from (
     select e.*, coalesce(n.neighbors, 0) as neighbors, coalesce(n.spoof_neighbors, 0) as spoof_neighbors
     from ev e left join (
@@ -65,7 +65,7 @@ def corroborate(events, **overrides):
     """Add `neighbors` and `kept` columns to an events table."""
     with connect() as con:
         con.register("ev", events)
-        return con.sql(CORROBORATE.format(**{**FILTER, **overrides})).to_arrow_table()
+        return con.sql(CORROBORATE.format(**{**PARAMS, **FILTER, **overrides})).to_arrow_table()
 
 
 def region_day(parquet_path, mlat_path=None, **overrides):

@@ -1,14 +1,16 @@
 """Find per-aircraft GNSS interference events in a region-day Parquet file and label them.
 
-Each airborne point gets up to four flags:
+Each airborne point gets up to five flags:
   degraded  integrity collapsed: last nic <= 4 or last nac_p <= 4 (values carried forward up to FFILL_S)
   dropout   an ADS-B aircraft is placed by MLAT instead: transponder heard, own GNSS position missing
   jump      consecutive fresh ADS-B positions imply a speed far above the reported ground speed
             (readsb's stale positions, flags & 1, are skipped: each false jump on 2026-12-15 started at one)
   mismatch  the reported position is over MLAT_KM from an independent MLAT fix (adsb.lol's mlatonly
             release) for at least MLAT_RUN of the MLAT_WIN matched points around it; needs mlat_path
+  shared    SHARED_N or more aircraft report the same spot (about 1 km) in the same SHARED_S seconds, at heights
+            over SHARED_FT apart (so not a formation). Real traffic does not do this; receivers fed one false signal do. Needs no MLAT and no jump
 Flagged points of one aircraft less than MERGE_GAP_S apart form one event. Labels:
-  spoofing  a sustained MLAT mismatch while the aircraft still claimed good integrity (it trusts a false
+  spoofing  SHARED_RUN or more shared points, at any integrity; or a sustained MLAT mismatch while the aircraft still claimed good integrity (it trusts a false
             position), or, where no MLAT fix covers the event, a jump out and back (2+ jumps) with good
             integrity and nothing else.
             A mismatch at low integrity stays unknown: it can also be inertial drift after GNSS loss.
@@ -45,6 +47,11 @@ PARAMS = dict(
     MLAT_SPEED_TOL=0.5,  # an MLAT fix counts only if the MLAT track moves at least 50% of reported gs
     MLAT_BASE_S=(30, 120),  # ...measured against the MLAT fix 30-120 s earlier (shorter is noise)
     MIN_SPOOF_S=60,  # MLAT-confirmed false positions must span this long (Tel Aviv MLAT glitches lasted 5-7 s)
+    SHARED_N=4,  # 3 aircraft cross one spot at different heights now and then; 4 never did where no spoofing was seen
+    SHARED_S=10,
+    SHARED_DEG=(0.01, 0.02),  # lat, lon: about 1.1 by 1.1-1.9 km
+    SHARED_FT=3000,
+    SHARED_RUN=3,
     USE_DROPOUT=True,  # False counts only integrity collapse (for comparison with gpsjam.org)
 )
 
@@ -94,18 +101,26 @@ mismatched as (
             rows between {MLAT_WIN} // 2 preceding and {MLAT_WIN} // 2 following) >= {MLAT_RUN} as mismatch
     from matched
 ),
+fresh as (
+    select icao, ts, alt_baro, floor(ts / {SHARED_S}) as t, floor(lat / {SHARED_DEG[0]}) as y, floor(lon / {SHARED_DEG[1]}) as x
+    from air where source like 'adsb%' and coalesce(flags & 1, 0) = 0
+),
+-- shortcut: fixed cells, so a crowd on a cell border can be split and missed; cluster by distance if that matters
+crowds as (select t, y, x from fresh group by all 
+    having count(distinct icao) >= {SHARED_N} and max(alt_baro) - min(alt_baro) > {SHARED_FT}),
+shared as (select icao, ts, true as shared from fresh join crowds using (t, y, x)),
 flagged as (
     select a.*,
         coalesce(a.nic_ff <= {LOW_NIC} or a.nacp_ff <= {LOW_NACP}, false) and a.source like 'adsb%' as degraded,
         {USE_DROPOUT} and a.source = 'mlat' as dropout,
         coalesce(j.dt > 0 and j.dt <= {JUMP_DT_S} and j.km > {JUMP_KM}
             and j.km / (j.dt / 3600.0) / 1.852 > {JUMP_FACTOR} * coalesce(j.gs_max, 0) + {JUMP_MARGIN_KT}, false) as jump,
-        coalesce(mm.mismatch, false) as mismatch, mm.mlat_km
-    from air a left join adsb j using (icao, ts) left join mismatched mm using (icao, ts)
+        coalesce(mm.mismatch, false) as mismatch, mm.mlat_km, coalesce(s.shared, false) as shared
+    from air a left join adsb j using (icao, ts) left join mismatched mm using (icao, ts) left join shared s using (icao, ts)
 ),
 hits as (
     select *, case when ts - lag(ts) over (partition by icao order by ts) <= {MERGE_GAP_S} then 0 else 1 end as new_event
-    from flagged where degraded or dropout or jump or mismatch
+    from flagged where degraded or dropout or jump or mismatch or shared
 ),
 numbered as (select *, sum(new_event) over (partition by icao order by ts) as event_no from hits)
 """
@@ -122,12 +137,14 @@ select
     count(*) filter (where jump and nic_ff >= {GOOD_NIC}) as n_jump_good_nic,
     count(*) filter (where mismatch) as n_mlat_mismatch,
     count(*) filter (where mismatch and nic_ff >= {GOOD_NIC}) as n_mlat_mismatch_good_nic,
+    count(*) filter (where shared) as n_shared,
     max(mlat_km) filter (where mismatch) as max_mlat_km,
     min(nic_ff) as min_nic,
     arg_min(lat, ts) as start_lat, arg_min(lon, ts) as start_lon,
     arg_max(lat, ts) as end_lat, arg_max(lon, ts) as end_lon,
     min(alt_baro) as min_alt, max(alt_baro) as max_alt,
     case
+        when count(*) filter (where shared) >= {SHARED_RUN} then 'spoofing'
         -- MLAT-confirmed false positions, sustained: a few seconds of disagreement is usually bad MLAT geometry
         when count(*) filter (where mismatch and nic_ff >= {GOOD_NIC}) >= {MLAT_RUN}
             and max(ts) filter (where mismatch and nic_ff >= {GOOD_NIC})
@@ -136,7 +153,7 @@ select
         when count(*) filter (where degraded or dropout) = 0 and count(*) filter (where jump) >= 2 and count(mlat_km) = 0
              and count(*) filter (where jump) = count(*) filter (where jump and nic_ff >= {GOOD_NIC})
             then 'spoofing'
-        when count(*) filter (where jump or mismatch) = 0 then 'jamming'
+        when count(*) filter (where jump or mismatch or shared) = 0 then 'jamming'
         else 'unknown'
     end as label
 from numbered
@@ -173,7 +190,7 @@ def events_and_points(parquet_path, mlat_path=None, **overrides):
     args = {"path": str(parquet_path)} | ({"mlat": str(mlat_path)} if mlat_path else {})
     stage = "create temp table tagged as " + CTES + """
         select a.icao, a.ts, a.lat, a.lon, a.alt_baro, n.event_no, n.flight,
-               n.degraded, n.dropout, n.jump, n.nic_ff, n.mismatch, n.mlat_km
+               n.degraded, n.dropout, n.jump, n.nic_ff, n.mismatch, n.mlat_km, n.shared
         from air a left join numbered n using (icao, ts)
     """
     with connect() as con:

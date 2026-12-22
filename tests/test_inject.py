@@ -70,3 +70,14 @@ def test_spoofer_shifts_positions_in_reach_and_mlat_keeps_truth(tmp_path):
     pq.write_table(mlat, m)
     ev = region_day(f, m)[0].to_pylist()
     assert {e["icao"] for e in ev if e["label"] == "spoofing"} == {f"s{k}" for k in range(4)}
+
+
+def test_spoofer_can_drift_or_send_everyone_to_one_spot():
+    t = table(flight("a") + flight("b", lat=55.2))
+    icao, lat, lon = np.array(t.column("icao").to_pylist()), t.column("lat").to_numpy(), t.column("lon").to_numpy()
+    out, hit, _ = spoof(t, [Spoofer(lat=55.0, lon=17.0, range_km=80, target=(60.0, 20.0))])
+    assert set(icao[hit]) == {"a", "b"}
+    assert np.allclose(out.column("lat").to_numpy()[hit], 60) and np.allclose(out.column("lon").to_numpy()[hit], 20)
+    out, hit, _ = spoof(t, [Spoofer(lat=55.0, lon=17.0, range_km=80, offset_km=60, bearing_deg=0, drift_s=300)])
+    moved = (out.column("lat").to_numpy() - lat)[hit & (icao == "a")] * 111.195
+    assert moved[0] == 0 and (np.diff(moved) >= -1e-9).all() and moved[-1] <= 60.001 and np.diff(moved).max() < 20

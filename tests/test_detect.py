@@ -186,3 +186,15 @@ def test_call_sign_is_earliest_non_null_in_event(tmp_path):
     f = tmp_path / "day.parquet"
     pq.write_table(pa.Table.from_pylist(rows[::-1], schema=SCHEMA), f)
     assert detect(f).column("flight").to_pylist() == ["FIRST"]
+
+
+def test_many_aircraft_on_one_spot_are_spoofed_without_mlat(tmp_path):
+    def crowd(n, step_ft=2000, nic_at=lambda i: 8):  # not in step with each other
+        return [{**r, "ts": r["ts"] + 2.3 * a, "alt_baro": 30000 + step_ft * a}
+                for a in range(n) for r in track(f"c{a}", 60, nic_at, lon_at=lambda i: 36.0)]
+    assert run(tmp_path, crowd(3)) == []  # three can cross one spot at different heights
+    assert run(tmp_path, crowd(4, step_ft=100)) == []  # a formation
+    found = run(tmp_path, crowd(4))
+    assert [e["label"] for e in found] == ["spoofing"] * 4 and all(e["n_shared"] == 60 for e in found)
+    # low integrity does not explain several aircraft in one place
+    assert {e["label"] for e in run(tmp_path, crowd(4, nic_at=lambda i: 8 if i < 2 else 0))} == {"spoofing"}

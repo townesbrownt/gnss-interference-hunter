@@ -104,7 +104,11 @@ def inject(t, jammers, seed=0):
 
 @dataclass
 class Spoofer:
-    """Shifts the GNSS positions of aircraft in reach by a fixed offset; integrity stays good (the receiver is fooled)."""
+    """Falsifies the GNSS positions of aircraft in reach; integrity stays good (the receiver is fooled).
+
+    By default each position moves by a fixed offset. With a target, every aircraft reports that one spot, standing
+    still. With drift_s, the false position leaves the true one gradually over that many seconds (drag-off).
+    """
 
     lat: float
     lon: float
@@ -113,6 +117,8 @@ class Spoofer:
     t_off: float | None = None
     offset_km: float = 50.0
     bearing_deg: float = 90.0
+    target: tuple[float, float] | None = None
+    drift_s: float = 0.0
 
 
 def spoof(t, spoofers, mlat_every=3, mlat_noise_km=0.6, seed=0):
@@ -125,16 +131,31 @@ def spoof(t, spoofers, mlat_every=3, mlat_noise_km=0.6, seed=0):
     lat, lon, ts = _col(t, "lat"), _col(t, "lon"), _col(t, "ts")
     alt = np.array([math.nan if a is None else a for a in t.column("alt_baro").to_pylist()])
     adsb = np.array([s is not None and s.startswith("adsb") for s in t.column("source").to_pylist()])
+    icao, gs = np.array(t.column("icao").to_pylist()), _col(t, "gs")
     new_lat, new_lon, hit = lat.copy(), lon.copy(), np.zeros(len(lat), dtype=bool)
     for s in spoofers:
         reach = Jammer(s.lat, s.lon, range_km=s.range_km, t_on=s.t_on, t_off=s.t_off)
         m = adsb & ~hit & (jam_probability(reach, lat, lon, alt, ts) > 0.5)
         b = np.radians(s.bearing_deg)
-        new_lat[m] += s.offset_km * np.cos(b) / KM_PER_DEG
-        new_lon[m] += s.offset_km * np.sin(b) / (KM_PER_DEG * np.cos(np.radians(lat[m])))
+        if s.target:
+            north, east = s.target[0] - lat[m], s.target[1] - lon[m]
+            gs[m] = 0
+        else:
+            north = s.offset_km * np.cos(b) / KM_PER_DEG
+            east = s.offset_km * np.sin(b) / (KM_PER_DEG * np.cos(np.radians(lat[m])))
+        part = 1.0
+        if s.drift_s:
+            _, who = np.unique(icao[m], return_inverse=True)
+            caught = np.full(who.max(initial=-1) + 1, np.inf)
+            np.minimum.at(caught, who, ts[m])
+            part = np.minimum(1, (ts[m] - caught[who]) / s.drift_s)
+        new_lat[m] += part * north
+        new_lon[m] += part * east
         hit |= m
     out = t.set_column(t.schema.get_field_index("lat"), "lat", pa.array(new_lat))
     out = out.set_column(out.schema.get_field_index("lon"), "lon", pa.array(new_lon))
+    if any(s.target for s in spoofers):
+        out = out.set_column(out.schema.get_field_index("gs"), "gs", pa.array(gs, t.schema.field("gs").type, from_pandas=True))
     k = np.nonzero(adsb)[0][::mlat_every]
     noise = rng.normal(0, mlat_noise_km / 1.1774, (2, len(k))) / KM_PER_DEG  # 2-D median of the error = mlat_noise_km
     mlat = pa.table({
