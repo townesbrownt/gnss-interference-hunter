@@ -2,6 +2,9 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-22: Plain-language introduction restored
+- README opens again with the non-technical pitch from 2026-12-19, above the current status and links.
+
 ## 2026-12-21 · Repository guide
 
 - Grouped current capabilities, setup and publication limits ahead of reference results. Added [developer guidance](CONTRIBUTING.md) for finding code changes separately from daily data refreshes.
