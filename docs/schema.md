@@ -22,7 +22,7 @@ One file per region per day: `data/parquet/<region>/<YYYY-MM-DD>.parquet`, writt
 | `sil` | int8 | Source Integrity Level |
 | `nic_baro` | int8 | barometric altitude integrity |
 | `rssi` | float32 | signal strength at the receiver, dBFS |
-| `ias` | float32 | indicated airspeed, kt; on most points; null in files from before 2026-12-23 |
+| `ias` | float32 | indicated airspeed, kt; on most points; column missing from files written before 2026-12-23 |
 | `mach`, `tas` | float32 | Mach number; true airspeed, kt |
 | `mag_heading`, `true_heading` | float32 | heading, deg; readsb works out the true one from the magnetic one and the reported position |
 | `flight` | string | callsign, trimmed |
