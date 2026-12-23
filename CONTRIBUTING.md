@@ -9,6 +9,7 @@ Start with the [atlas and scope](README.md). The [plan](docs/plan.md) separates 
 | Input data | [Ingestion](src/gnss_hunter/ingest.py), [data access](docs/data-access.md) and [schema](docs/schema.md) | [Ingest tests](tests/test_ingest.py) |
 | Event and coverage counts | [Detection](src/gnss_hunter/detect.py) and [aggregation](src/gnss_hunter/aggregate.py) | [Event tests](tests/test_detect.py) and [grid tests](tests/test_aggregate.py) |
 | Location hypotheses | [Source fitting](src/gnss_hunter/sources.py) | [Source tests](tests/test_sources.py) and [validation](docs/validation.md) |
+| Paths of spoofed aircraft | [Unmasking](src/gnss_hunter/unmask.py) | [Unmask tests](tests/test_unmask.py) and [evaluation](scripts/unmask_eval.py) |
 | Publication | [Export gate](src/gnss_hunter/export.py) and [site workflow](.github/workflows/site.yml) | [Publication tests](tests/test_export.py) |
 | Page, controls and wording | [Atlas](site/atlas.mjs), [regions and place names](site/places.mjs) and [styles](site/atlas.css) | [Site tests](tests/site.test.mjs) and [browser checks](scripts/check_site.mjs) |
 | Map drawing | [Outline](site/outline.mjs), [streets](site/streets.mjs) and the [scales and painter](site/render.mjs) | [Coverage tests](tests/coverage.test.mjs) and [browser checks](scripts/check_site.mjs) |

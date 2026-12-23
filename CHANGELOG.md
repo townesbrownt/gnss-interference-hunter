@@ -2,6 +2,11 @@
 
 Progress log for the project, newest first. One entry per working session or milestone step. Design decisions and their reasons live in `docs/design-log.md`; this file says what changed.
 
+## 2026-12-23 · Unmasking spoofed aircraft
+
+- New `gnss_hunter.unmask` rebuilds where spoofed aircraft really flew from the airspeed and heading they keep broadcasting. `scripts/unmask_eval.py` measures the error on healthy flights and checks real ones (`docs/validation.md`). A trial: not on the map, and one day of data.
+- Ingest keeps `ias`, `mach`, `tas`, `mag_heading` and `true_heading`. Older day files lack them and need ingesting again before they can be unmasked.
+
 ## 2026-12-23 · Vanished aircraft
 
 - Tested aircraft that vanish and reappear mid-route as evidence for jammers outside the Baltic (`scripts/vanish_eval.py`). It finds more planted jammers in the Eastern Mediterranean, but nothing on the real days, so the map stays Baltic only (`docs/validation.md`).

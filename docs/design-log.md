@@ -278,3 +278,12 @@ Keep the current capabilities and limitations at the top of the README and link 
 - Why not publish: two of three regions still gave false sources. With the strict rule the Eastern Mediterranean gave none in 28, but its radius missed the mark set beforehand by one jammer, and moving the mark afterwards would make the test worthless. On the real days it found nothing new.
 - The deeper limit: a jammer that runs every day looks exactly like missing receivers. Its area rarely counts as reliable on any day. More days help only if some of them are quiet.
 - What could still work: a baseline that does not depend on GPS, such as knowing where receivers hear aircraft that send no position. The adsb.lol traces kept here hold only points with a position.
+
+## 2026-12-23 · Spoofed aircraft rebuilt from airspeed and heading
+- Decision: between the last genuine position before spoofing and the first after it, add up airspeed and heading, and let a wind that changes steadily from one end to the other close the gap. A trial in `unmask.py`, not on the map.
+- Why: outside the Baltic almost nothing tracks an aircraft without GPS. Airspeed comes from air pressure and heading from a compass or gyros, and spoofed aircraft keep sending both. They are also heard while spoofed, so this evidence does not depend on telling jamming from poor coverage, which stopped the vanished-aircraft trial.
+- Prior work: Stanford estimates the true location by interpolating between the known positions before and after (https://web.stanford.edu/group/scpnt/gpslab/pubs/papers/Lo_ION_ITM_2026_Observations_of_Spoofing.pdf). The straight line and the smooth curve in the evaluation stand in for that. No earlier use of airspeed and heading on ADS-B data was found in a short search, which is not proof that there is none.
+- Why Mach or indicated airspeed instead of the broadcast true airspeed: readsb rarely reports the latter for spoofed aircraft.
+- Test design: healthy flights get the radio silences of the real spoofed ones. The first version did not do that and gave errors of about half a kilometre for 5 to 10 minutes, far too good.
+- Where the spoofer stood: only an area is bounded, by which places one antenna could reach every caught aircraft from. It is large and rests on one fixed antenna per spot. The evaluation prints sizes only. Showing any such area would need a change to the publishing policy, which allows sources in the Baltic only.
+- Left out: winds from neighbouring aircraft or weather models, turn rates to fill silences, and terrain.
