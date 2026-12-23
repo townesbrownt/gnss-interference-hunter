@@ -279,6 +279,13 @@ Keep the current capabilities and limitations at the top of the README and link 
 - The deeper limit: a jammer that runs every day looks exactly like missing receivers. Its area rarely counts as reliable on any day. More days help only if some of them are quiet.
 - What could still work: a baseline that does not depend on GPS, such as knowing where receivers hear aircraft that send no position. The adsb.lol traces kept here hold only points with a position.
 
+## 2026-12-23 · Why most spoofed flights could not be rebuilt
+- Question: on December 10, 173 of 221 spoofed stretches in the Middle East could not be rebuilt. This was a one-off check with local scripts, not part of the pipeline.
+- Finding: the edge of our own region box is a main cause. 103 of the 173 have a genuine position within 90 minutes on one side only. Flown on from that side with airspeed and heading, 50 of them are over the southern edge at 24° N, or would be within 10 minutes. For rebuilt flights the same test gives 4 of 96. The estimate is off by tens of km, so single cases are uncertain, but not a difference that large.
+- Not explained: the rest of the one-sided flights, and 66 with no genuine position near either side. Poor reception is a guess. Most stretches listed as "too long" are separate flights hours apart, so raising the 90 minute limit would not help.
+- Tried: joining the two neighbouring regions, which needs no new data. It rebuilds 26 instead of 23 of the 45 December 15 stretches in the Eastern Mediterranean and changes nothing in the Middle East. Not adopted for so little.
+- Next: read a day again with the box extended south, for this analysis only. The map's regions would stay as they are, because changing them would break comparison with published days.
+
 ## 2026-12-23 · Spoofed aircraft rebuilt from airspeed and heading
 - Decision: between the last genuine position before spoofing and the first after it, add up airspeed and heading, and let a wind that changes steadily from one end to the other close the gap. A trial in `unmask.py`, not on the map.
 - Why: outside the Baltic almost nothing tracks an aircraft without GPS. Airspeed comes from air pressure and heading from a compass or gyros, and spoofed aircraft keep sending both. They are also heard while spoofed, so this evidence does not depend on telling jamming from poor coverage, which stopped the vanished-aircraft trial.
