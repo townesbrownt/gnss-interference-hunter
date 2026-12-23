@@ -359,3 +359,21 @@ Not on the map. Outside the Baltic a jammed aircraft usually disappears, so the 
 - **The gain is for jammers that are new.** One that also runs on the baseline day makes its own area look like poor coverage. With three windows, the Eastern Mediterranean then drops from 19 found to 8.
 - **Real days.** `uv run python scripts/vanish_eval.py real` on the eight local region-days, with two windows, finds the same four Baltic sources as the published method (each within 50 km) and none elsewhere. In the Eastern Mediterranean only 8% of the missing minutes fall in reliable cells. In the rest, constant jamming and poor coverage cannot be told apart.
 - **Not shown.** Baselines from several days, or from a day known to be free of jamming. Real transmitters. The traffic comes from the same two days throughout, so new seeds are new jammers, not new traffic. Days with two jammers always use the 10-minute dropouts, so the effect of the dropout pattern was not separated from the number of jammers.
+
+## Where spoofed aircraft really were · December 23
+
+Not on the map. `uv run python scripts/unmask_eval.py 2026-12-15 60 1 east_med middle_east`, on day files that have the airspeed and heading columns. For each real spoofed stretch, up to 60 healthy flights of the same day and a similar height profile have their GPS hidden for as long, and their airspeed and heading silenced where the real flight was not heard. Seed 2 gave the same picture (typical point 1.4 km, 90th percentile 8.1).
+
+| Rebuilt from | Typical point, median (90th percentile) | Worst point, median (90th percentile) |
+| --- | --- | --- |
+| Airspeed and heading | 1.4 km (7.8) | 3.3 km (16.1) |
+| Smooth curve through both ends | 2.2 km (9.2) | 6.0 km (20.2) |
+| Straight line between both ends | 6.2 km (20.0) | 11.2 km (34.2) |
+
+- **Against the smooth curve the gain is real but modest.** It wins 63% of 3,848 trials, 70% in the Eastern Mediterranean and 60% in the Middle East.
+- **Coverage.** 65 of 116 spoofed stretches. The rest mostly have no genuine position within 90 minutes, or none on one side.
+- **On the real flights.** Before the return point is used, the path is a median 9.6 km off when GPS comes back, against 11.3 km for the look-alikes and 30.4 km for constant velocity. 5% of real flights do worse than 90% of their look-alikes, where 10% is expected. Eight are over 30 km off, the worst 123 km.
+- **Against MLAT.** Only three real stretches have three or more MLAT fixes inside. Median distance for path, curve and line: 1.3, 1.6 and 3.2 km; 9.8, 18.0 and 19.6 km; 2.4, 1.2 and 6.9 km. Too few to conclude from.
+- **Bounding the spoofer.** For the largest burst, 22 aircraft on one spot, one antenna up to 30 m above sea level fits in about 7,700 km2 of the region's 3.8 million (5,200 with seed 2), and one up to 1,000 m in about 100,000 km2. The other bursts give 27,000 km2 or more. This assumes one fixed antenna per false spot and no terrain. It has not been tested on planted spoofers.
+- **Reviewed.** A separate review overwrote position, ground speed and track inside every hidden stretch and got identical paths, so nothing leaks from GPS. It also found that the first bound mixed two false spots and used error radii that were too small. Both are fixed.
+- **Not shown.** Any other day. The local files came from a trial version of ingest that kept a few more columns than the final one.

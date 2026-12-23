@@ -21,8 +21,9 @@ INSIDE = {
     "timestamp": 1765756800.0,
     "trace": [
         [0.0, 54.7, 20.5, 35000, 450.1, 90.0, 0, 0,
-         {"type": "adsb_icao", "flight": "RYR1AB  ", "nic": 8, "rc": 186, "nac_p": 9, "sil": 3, "rssi": -20.5},
-         "adsb_icao", 35500, None, None, None],
+         {"type": "adsb_icao", "flight": "RYR1AB  ", "nic": 8, "rc": 186, "nac_p": 9, "sil": 3, "rssi": -20.5,
+          "mach": 0.78, "tas": 450, "mag_heading": 85.1, "true_heading": 91.2},
+         "adsb_icao", 35500, None, 262, None],
         [5.0, 54.7, 20.6, 35000, 450.0, 90.0, 0, 0, None, "adsb_icao", 35500, None, None, None],
         [10.0, 54.7, 20.7, "ground", 10.0, 180.0, 0, None,
          {"nic": 0, "rc": 0, "nac_p": 0}, "adsb_icao", None, None, None, None],
@@ -60,6 +61,7 @@ def test_trace_rows_maps_fields_and_filters_region():
     assert r0[4] == 35000 and r0[5] is False
     assert r0[10] == "adsb_icao" and r0[11] == 35500
     assert r0[12:15] == (8, 186, 9) and r0[-1] == "RYR1AB"
+    assert r0[19:24] == (262.0, 0.78, 450.0, 85.1, 91.2)
     assert rows[1][12] is None  # no aircraft object -> nulls, not carried forward
     assert rows[2][4] is None and rows[2][5] is True  # "ground"
 

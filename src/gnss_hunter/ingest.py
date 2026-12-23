@@ -33,6 +33,8 @@ REGIONS = {
 
 # Integrity and accuracy keys copied from the per-point aircraft object (index 8).
 AC_KEYS = ["nic", "rc", "nac_p", "nac_v", "sil", "nic_baro", "rssi", "flight"]
+# What the aircraft measures without GPS (mostly from Mode S replies to radar); gnss_hunter.unmask needs it.
+AIR_KEYS = ["mach", "tas", "mag_heading", "true_heading"]
 
 SCHEMA = pa.schema(
     [
@@ -55,6 +57,8 @@ SCHEMA = pa.schema(
         ("sil", pa.int8()),
         ("nic_baro", pa.int8()),
         ("rssi", pa.float32()),
+        ("ias", pa.float32()),  # knots, on most points
+        *((k, pa.float32()) for k in AIR_KEYS),  # on about a quarter of points
         ("flight", pa.string()),
     ]
 )
@@ -173,6 +177,8 @@ def trace_rows(trace, bbox):
             _int(ext[1]),
             *(_int(ac.get(k)) for k in ("nic", "rc", "nac_p", "nac_v", "sil", "nic_baro")),
             _num(ac.get("rssi")),
+            _num(ext[3]),
+            *(_num(ac.get(k)) for k in AIR_KEYS),
             (ac.get("flight") or "").strip() or None,
         )
 
