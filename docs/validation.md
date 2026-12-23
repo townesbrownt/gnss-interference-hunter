@@ -389,7 +389,7 @@ Same command and settings, with nothing retuned. December 10 was read with the f
 | Straight line between both ends | 12.2 km (32.3) | 21.9 km (51.0) |
 
 - **The gain holds.** Airspeed and heading beat the smooth curve in 70% of 2,178 trials (72% with seed 2), against 63% on December 15.
-- **Errors are twice as large because GPS was hidden for longer**, a median 24 minutes against 15. For equal times the days agree: 1.2 km on both for 10 to 20 minutes, 3.5 and 3.9 km for 20 to 40.
+- **Errors are twice as large mainly because GPS was hidden for longer**, a median 24 minutes against 15. In the Middle East, 10 to 20 minutes gives 1.2 km on both days. For 20 to 40 minutes the days differ: 3.5 km here (24 stretches) against 7.7 km on December 15 (6 stretches), where the method hardly beat the smooth curve (7.9 km).
 - **Coverage is much worse.** 39 of 221 stretches are scored. 48 can be rebuilt. Of the rest, 113 have no genuine position on one or both sides, 58 have more than 90 minutes between them and 2 lack air data.
 - **Real flights do worse than their look-alikes.** When GPS returns they are a median 28.2 km off, against 23.5 km. 15% are worse than 90% of their look-alikes, where 10% is expected. 19 of 39 are over 30 km off, the worst 130 km. The nine rebuilt stretches without enough look-alikes are not in these figures and include misses of over 200 km, so a path without look-alikes should not be shown.
 - **A wider region helps a little.** With the box extended south to 12° N, 61 of 230 stretches are rebuilt and 55 scored, with the same typical error (2.8 km, 90th percentile 12.0). adsb.lol has almost no reception below 22° N, so most of the missing positions do not exist (`docs/design-log.md`).
