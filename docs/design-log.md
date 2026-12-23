@@ -281,10 +281,12 @@ Keep the current capabilities and limitations at the top of the README and link 
 
 ## 2026-12-23 · Why most spoofed flights could not be rebuilt
 - Question: on December 10, 173 of 221 spoofed stretches in the Middle East could not be rebuilt. This was a one-off check with local scripts, not part of the pipeline.
-- Finding: the edge of our own region box is a main cause. 103 of the 173 have a genuine position within 90 minutes on one side only. Flown on from that side with airspeed and heading, 50 of them are over the southern edge at 24° N, or would be within 10 minutes. For rebuilt flights the same test gives 4 of 96. The estimate is off by tens of km, so single cases are uncertain, but not a difference that large.
+- First finding, mostly overturned below: the edge of our own region box looked like a main cause. 103 of the 173 have a genuine position within 90 minutes on one side only. Flown on from that side with airspeed and heading, 50 of them are over the southern edge at 24° N, or would be within 10 minutes. For rebuilt flights the same test gives 4 of 96. The estimate is off by tens of km, so single cases are uncertain, but not a difference that large.
 - Not explained: the rest of the one-sided flights, and 66 with no genuine position near either side. Poor reception is a guess. Most stretches listed as "too long" are separate flights hours apart, so raising the 90 minute limit would not help.
 - Tried: joining the two neighbouring regions, which needs no new data. It rebuilds 26 instead of 23 of the 45 December 15 stretches in the Eastern Mediterranean and changes nothing in the Middle East. Not adopted for so little.
-- Next: read a day again with the box extended south, for this analysis only. The map's regions would stay as they are, because changing them would break comparison with published days.
+- Tested: December 10 read again with the box extended from 24° N to 12° N. It rebuilds 61 of 230 stretches instead of 48 of 221. Only 9 of the 103 one-sided flights were recovered, far below the 50 that crossed the edge. The other 4 new ones were sent to false spots south of the old edge.
+- Why so few: adsb.lol hears almost nothing below 22° N there. The aircraft did cross the edge, into airspace with no receivers. Of the 214 missing sides that remain, 132 have no reception or less than a minute of it, 49 are heard but never with good integrity, and 33 have good integrity but fail the motion checks.
+- Decision: keep the regions as they are. Coverage is mostly a limit of the data. Loosening the motion checks could reach the 33 at most, and they are what keeps false positions out.
 
 ## 2026-12-23 · Spoofed aircraft rebuilt from airspeed and heading
 - Decision: between the last genuine position before spoofing and the first after it, add up airspeed and heading, and let a wind that changes steadily from one end to the other close the gap. A trial in `unmask.py`, not on the map.
