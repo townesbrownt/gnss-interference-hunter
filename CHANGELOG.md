@@ -4,7 +4,7 @@ Progress log for the project, newest first. One entry per working session or mil
 
 ## 2026-12-23 · Unmasking spoofed aircraft
 
-- New `gnss_hunter.unmask` rebuilds where spoofed aircraft really flew from the airspeed and heading they keep broadcasting. `scripts/unmask_eval.py` measures the error on healthy flights and checks real ones (`docs/validation.md`). A trial: not on the map, and one day of data.
+- New `gnss_hunter.unmask` rebuilds where spoofed aircraft really flew from the airspeed and heading they keep broadcasting. `scripts/unmask_eval.py` measures the error on healthy flights and checks real ones (`docs/validation.md`). A trial: not on the map. A second day, December 10, confirms the gain over a smooth curve, but only 39 of its 221 spoofed stretches could be scored.
 - Ingest keeps `ias`, `mach`, `tas`, `mag_heading` and `true_heading`. Older day files lack them and need ingesting again before they can be unmasked.
 
 ## 2026-12-23 · Vanished aircraft

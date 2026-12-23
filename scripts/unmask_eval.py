@@ -137,6 +137,13 @@ def report(name, done):
         mid, worst = [np.median(x[0][k]) for x in pool], [x[0][k].max() for x in pool]
         print(f"  {label:19s} typical point {np.median(mid):5.1f} ({np.percentile(mid, 90):5.1f})   worst point {np.median(worst):5.1f} ({np.percentile(worst, 90):5.1f})")
     print(f"  airspeed + heading beats the smooth curve in {np.mean([np.median(x[0]['path']) < np.median(x[0]['spline']) for x in pool]):.0%} of trials")
+    hidden = np.array([ep[4]["ts"][-1] - ep[4]["ts"][0] for ep, _, _ in done]) / 60
+    print(f"  GPS hidden for a median {np.median(hidden):.0f} minutes")
+    for lo, hi in ((0, 10), (10, 20), (20, 40), (40, 90)):
+        some = [np.median([x[0][k] for k in ARMS], axis=1) for m, (_, t, _) in zip(hidden, done) if lo <= m < hi for x in t]
+        if some:
+            print(f"  {lo}-{hi} minutes, {np.sum((hidden >= lo) & (hidden < hi))} stretches: typical point "
+                  + ", ".join(f"{k} {m:.1f} ({p:.1f})" for k, m, p in zip(ARMS, np.median(some, 0), np.percentile(some, 90, 0))))
     real, coast = [ep[4]["miss"] for ep, _, _ in done], [ep[4]["miss_coast"] for ep, _, _ in done]
     rank = np.array([np.mean([x[1] < ep[4]["miss"] for x in t]) for ep, t, _ in done])
     print(f"  off at return, return point not used: real flights {np.median(real):.1f}, look-alikes {np.median([x[1] for x in pool]):.1f}; "

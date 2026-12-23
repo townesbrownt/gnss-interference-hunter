@@ -376,4 +376,21 @@ Not on the map. `uv run python scripts/unmask_eval.py 2026-12-15 60 1 east_med m
 - **Against MLAT.** Only three real stretches have three or more MLAT fixes inside. Median distance for path, curve and line: 1.3, 1.6 and 3.2 km; 9.8, 18.0 and 19.6 km; 2.4, 1.2 and 6.9 km. Too few to conclude from.
 - **Bounding the spoofer.** For the largest burst, 22 aircraft on one spot, one antenna up to 30 m above sea level fits in about 7,700 km2 of the region's 3.8 million (5,200 with seed 2), and one up to 1,000 m in about 100,000 km2. The other bursts give 27,000 km2 or more. This assumes one fixed antenna per false spot and no terrain. It has not been tested on planted spoofers.
 - **Reviewed.** A separate review overwrote position, ground speed and track inside every hidden stretch and got identical paths, so nothing leaks from GPS. It also found that the first bound mixed two false spots and used error radii that were too small. Both are fixed.
-- **Not shown.** Any other day. The local files came from a trial version of ingest that kept a few more columns than the final one.
+- **Not shown.** The local December 15 files came from a trial version of ingest that kept a few more columns than the final one.
+
+### A second day, December 10
+
+Same command and settings, with nothing retuned. December 10 was read with the final ingest. It has no spoofed stretch in the Eastern Mediterranean and 221 in the Middle East.
+
+| Rebuilt from | Typical point, median (90th percentile) | Worst point, median (90th percentile) |
+| --- | --- | --- |
+| Airspeed and heading | 2.8 km (11.1) | 6.5 km (25.2) |
+| Smooth curve through both ends | 4.5 km (19.4) | 12.1 km (37.9) |
+| Straight line between both ends | 12.2 km (32.3) | 21.9 km (51.0) |
+
+- **The gain holds.** Airspeed and heading beat the smooth curve in 70% of 2,178 trials (72% with seed 2), against 63% on December 15.
+- **Errors are twice as large because GPS was hidden for longer**, a median 24 minutes against 15. For equal times the days agree: 1.2 km on both for 10 to 20 minutes, 3.5 and 3.9 km for 20 to 40.
+- **Coverage is much worse.** 39 of 221 stretches are scored. 48 can be rebuilt. Of the rest, 113 have no genuine position on one or both sides, 58 have more than 90 minutes between them and 2 lack air data.
+- **Real flights do worse than their look-alikes.** When GPS returns they are a median 28.2 km off, against 23.5 km. 15% are worse than 90% of their look-alikes, where 10% is expected. 19 of 39 are over 30 km off, the worst 130 km. The nine rebuilt stretches without enough look-alikes are not in these figures and include misses of over 200 km, so a path without look-alikes should not be shown.
+- **No MLAT check.** No real stretch has three MLAT fixes inside.
+- **Bounding the spoofer.** The best burst, 12 aircraft, leaves about 32,000 km2 for an antenna up to 30 m. Worse than December 15, and no use for locating anything.
