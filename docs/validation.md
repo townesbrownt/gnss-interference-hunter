@@ -337,3 +337,25 @@ Neither is on the map. The code is commit b1f7475. Check it out and run `uv run 
 - **Storage** is not the obstacle. The thinned evidence of a Baltic day took 1.5 MB, against 3.4 GB for that day's raw release.
 - **Outside the Baltic** few jammers are found, and 5 of the 18 single-day sources were false. Jammed aircraft disappear there, because almost nothing tracks them without GPS. Two days have the same gap. The region allowlist stays Baltic only.
 - **Not shown.** Three or more days, days next to each other, or real transmitters. Only two days of traffic were available locally.
+
+## Aircraft that vanish as evidence of jamming · December 23
+
+Not on the map. Outside the Baltic a jammed aircraft usually disappears, so the published fit misses it. This trial fills each gap of up to 30 minutes in a track with a straight line and counts it as jammed. Receivers also lose aircraft, so a gap counts only where aircraft were followed reliably on another day (at most 10% of minutes missing, counting gaps of up to two hours). `uv run python scripts/vanish_eval.py TRIALS SEED ARMS REGIONS` plants 0 to 2 jammers per day, each with enough traffic in reach to be found. The two local days serve as each other's baseline.
+
+**Tuning (`16 202 naive,new black_sea east_med middle_east`).** Counting every gap reported 59 sources and 47 were false. With the baseline, 12 were reported and 1 was false. An earlier version of the baseline ignored gaps over 30 minutes and had 3 false of 16, all seen in only two of the day's four windows. That suggested a stricter rule of three windows, fixed before the other seeds were run. A review then found the flaw in the baseline, and every run below was repeated with it corrected. The conclusions did not change.
+
+**Other seeds (`24 203 now,new,daily` and `64 204 now,new,daily`).** Each cell gives jammers found, then sources reported / false. The published method needs two windows.
+
+| Region (days, seed) | Planted | Published method | Vanished aircraft, two windows | Vanished aircraft, three windows | Three windows, jammer also on during the baseline day |
+| --- | --- | --- | --- | --- | --- |
+| Baltic (24, 203) | 24 | 20, 20 / 0 | 20, 20 / 0 | 13, 13 / 0 | 12, 12 / 0 |
+| Black Sea (24, 203) | 24 | 3, 3 / 0 | 4, 6 / 2 | 2, 4 / 2 | 2, 3 / 1 |
+| Middle East (24, 203) | 24 | 4, 4 / 0 | 4, 5 / 1 | 2, 3 / 1 | 2, 2 / 0 |
+| Eastern Mediterranean (24, 203) | 24 | 7, 8 / 1 | 12, 12 / 0 | 9, 9 / 0 | 2, 2 / 0 |
+| Eastern Mediterranean (64, 204) | 64 | 14, 17 / 3 | 28, 30 / 2 | 19, 19 / 0 | 8, 8 / 0 |
+
+- **No use in the Baltic, Black Sea and Middle East.** It finds no more there, or one more at the price of two false sources.
+- **A real gain in the Eastern Mediterranean, but it narrowly missed its pass mark.** The mark for seed 204, set before that run, was at most one false source and at least 90% of jammers inside the 95% radius, with three windows. None was false, but 17 of 19 (89.5%) were inside. The first version had 16 of 18.
+- **The gain is for jammers that are new.** One that also runs on the baseline day makes its own area look like poor coverage. With three windows, the Eastern Mediterranean then drops from 19 found to 8.
+- **Real days.** `uv run python scripts/vanish_eval.py real` on the eight local region-days, with two windows, finds the same four Baltic sources as the published method (each within 50 km) and none elsewhere. In the Eastern Mediterranean only 8% of the missing minutes fall in reliable cells. In the rest, constant jamming and poor coverage cannot be told apart.
+- **Not shown.** Baselines from several days, or from a day known to be free of jamming. Real transmitters. The traffic comes from the same two days throughout, so new seeds are new jammers, not new traffic. Days with two jammers always use the 10-minute dropouts, so the effect of the dropout pattern was not separated from the number of jammers.

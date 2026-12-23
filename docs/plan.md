@@ -23,7 +23,7 @@ Each phase is small enough to finish in one session and ends with a check-in wit
 - Source-location layer, Baltic only: 2026-12-18 (`docs/validation.md`).
 
 ## Open after M5
-- Source locations outside the Baltic. Tested again on 2026-12-22 and still unreliable. Needs a model for aircraft that vanish where there is no MLAT.
+- Source locations outside the Baltic. Tested again on 2026-12-22 and still unreliable. Aircraft that vanish mid-route were tested as evidence on 2026-12-23. They help only in the Eastern Mediterranean, and mostly with jammers that do not run every day (`docs/validation.md`). Needs a view of receiver coverage that does not depend on GPS.
 - Spoofing by slow drag-off or a fixed offset is almost invisible without MLAT (recall 0.05 and 0.10). Needs another independent check, such as speed or heading against position.
 - Thin out old map days in git within about 2 years (about 320 MB a year at four regions).
 
