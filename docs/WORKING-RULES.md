@@ -1,10 +1,8 @@
-# gnss-interference-hunter
+# Working rules: gnss-interference-hunter
 
 Open pipeline that detects GNSS jamming and spoofing from public ADS-B aircraft data, estimates where interference sources are with honest uncertainty, and publishes a regularly updated public map. Portfolio project for Townes Brown-Tomas (EE, Texas State, Dec 2026; GitHub `townesbrownt`), aimed at defense jobs.
 
-The full project brief (prior art, data sources, method, milestones) is imported below. Read it before starting work.
-
-@docs/BRIEF.md
+The full project brief (prior art, data sources, method, milestones) is in [BRIEF.md](BRIEF.md). Read it before starting work.
 
 ## How to work in this repo
 - Start each session by checking `docs/design-log.md` and the milestone list in the brief, then say which milestone you are on.

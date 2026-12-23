@@ -42,4 +42,4 @@ Precise, near-real-time coordinates of military jammers in active conflict zones
 - M5: public map page, README with real results, clip; independent review by a fresh agent; every README number re-run and checked.
 
 ## Planning home
-Planning notes live in the claude.ai project "EE Project Updates" (doc `claude/project-e-gps-jammer-hunter.md`). If plans change there, Townes will update this file.
+Townes updates this file when plans change.

@@ -4,5 +4,5 @@ __pycache__/
 *.parquet
 *.duckdb
 .env
-CLAUDE.local.md
+*.local.md
 /site/data/sources/

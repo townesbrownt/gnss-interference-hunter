@@ -3,8 +3,8 @@
 One entry per decision: date, decision, why, alternatives rejected.
 
 ## 2026-12-16: Repository root is the `gnss-interference-hunter` folder
-- Decision: the git repo lives in `B:\ClaudeFiles\gnss-interference-hunter-starter\gnss-interference-hunter`, the folder holding `CLAUDE.md`, so the brief, CLAUDE.md and code version together.
-- Why: CLAUDE.md is written as the repo's root file; the outer starter folder holds nothing else.
+- Decision: the git repo is the inner `gnss-interference-hunter` folder on B:, so the brief, working rules and code version together.
+- Why: the working rules are written for the repo itself; the outer starter folder holds nothing else.
 - Rejected: repo at the outer folder (would add a needless nesting level to every path).
 
 ## 2026-12-16: Python tooling is uv with a `pyproject.toml` (proposed, applied in phase 1a)
@@ -13,9 +13,9 @@ One entry per decision: date, decision, why, alternatives rejected.
 - Rejected: plain pip + requirements.txt (no lock file, easy drift); conda (heavy, slower in CI).
 
 ## 2026-12-16: Raw data stays on B: inside the repo's `data/` folder
-- Decision: raw downloads and Parquet outputs go in `data/` in the repo (B:\ClaudeFiles\...), which `.gitignore` already excludes. Raw day files are deleted once their Parquet is built, except for days under active work.
-- Why: Townes wants everything contained in B:\ClaudeFiles. B: has 187 GB free; the estimate is about 15 GB with raw deleted after conversion, up to about 100 GB if 30 raw days are kept.
-- Rejected: D: (more space, but outside ClaudeFiles); a configurable data path (not needed while there is one location).
+- Decision: raw downloads and Parquet outputs go in `data/` in the repo (on B:), which `.gitignore` already excludes. Raw day files are deleted once their Parquet is built, except for days under active work.
+- Why: Townes wants everything contained in one project folder on B:, which has 187 GB free; the estimate is about 15 GB with raw deleted after conversion, up to about 100 GB if 30 raw days are kept.
+- Rejected: D: (more space, but outside that folder); a configurable data path (not needed while there is one location).
 
 ## 2026-12-16: Responsible-publishing policy
 - Decision (Townes, 2026-12-16):
